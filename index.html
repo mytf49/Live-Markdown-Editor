@@ -1193,10 +1193,7 @@
     const STORAGE_FILENAME_KEY = "live_md_viewer_filename_v1";
     const STORAGE_THEME_KEY = "live_md_viewer_theme_v1";
 
-    const DEFAULT_MARKDOWN = `# Notes
-
-Start typing your Markdown here.
-`;
+    const DEFAULT_MARKDOWN = "";
 
     const workspace = document.getElementById("workspace");
     const splitResizer = document.getElementById("splitResizer");
@@ -1502,7 +1499,7 @@ Start typing your Markdown here.
         editor.selectionStart = snap.selectionStart;
         editor.selectionEnd = snap.selectionEnd;
         updateHistoryButtons();
-        renderMarkdown({ preserveScroll: true, recordHistory: false });
+        renderMarkdown({ preserveScroll: true, recordHistory: false, syncListNumbers: false });
       });
     }
 
@@ -1613,6 +1610,133 @@ Start typing your Markdown here.
 
         if (!activeFence) visitor(line, i);
       }
+    }
+
+    // Auto-renumber contiguous ordered lists outside fenced code blocks
+    function renumberOrderedLists(markdown, selStart = 0, selEnd = 0) {
+      const lines = markdown.split("\n");
+      const lineOffsets = [];
+      let offset = 0;
+      for (let i = 0; i < lines.length; i++) {
+        lineOffsets.push(offset);
+        offset += lines[i].length + 1;
+      }
+
+      const fencedLines = new Set();
+      scanNonFencedLines(markdown, (_, idx) => fencedLines.add(idx));
+      const isFenced = (idx) => !fencedLines.has(idx);
+
+      const orderedItemRegex = /^(\s*)(\d+)(\.\s+(?:\[[ xX]\]\s+)?.*)$/;
+      const bulletItemRegex = /^(\s*)([-*+])\s+/;
+
+      let changed = false;
+      let nextSelStart = selStart;
+      let nextSelEnd = selEnd;
+
+      const adjustCaret = (editPos, delta) => {
+        if (!delta) return;
+        if (nextSelStart >= editPos) nextSelStart = Math.max(editPos, nextSelStart + delta);
+        if (nextSelEnd >= editPos) nextSelEnd = Math.max(editPos, nextSelEnd + delta);
+      };
+
+      let i = 0;
+      while (i < lines.length) {
+        if (isFenced(i)) {
+          i++;
+          continue;
+        }
+
+        const firstMatch = lines[i].match(orderedItemRegex);
+        if (!firstMatch) {
+          i++;
+          continue;
+        }
+
+        const listIndent = firstMatch[1];
+        const listIndentLen = listIndent.length;
+        let expectedNum = Math.max(1, Number(firstMatch[2]) || 1);
+
+        let j = i;
+        while (j < lines.length) {
+          if (isFenced(j)) break;
+          const line = lines[j];
+
+          if (line.trim() === "") {
+            let k = j + 1;
+            while (k < lines.length && !isFenced(k) && lines[k].trim() === "") k++;
+            if (k < lines.length && !isFenced(k)) {
+              const nextOrdered = lines[k].match(orderedItemRegex);
+              if (nextOrdered && nextOrdered[1].length === listIndentLen) {
+                j = k;
+                continue;
+              }
+            }
+            break;
+          }
+
+          const orderedMatch = line.match(orderedItemRegex);
+          if (orderedMatch) {
+            const indentLen = orderedMatch[1].length;
+            if (indentLen === listIndentLen) {
+              const oldPrefix = `${orderedMatch[1]}${orderedMatch[2]}.`;
+              const newPrefix = `${orderedMatch[1]}${expectedNum}.`;
+              if (oldPrefix !== newPrefix) {
+                const restStart = orderedMatch[1].length + orderedMatch[2].length + 1;
+                const rest = line.slice(restStart);
+                const updatedLine = `${newPrefix}${rest}`;
+                const delta = updatedLine.length - line.length;
+                const lineStartPos = lineOffsets[j];
+                lines[j] = updatedLine;
+                changed = true;
+                adjustCaret(lineStartPos + oldPrefix.length, delta);
+              }
+              expectedNum++;
+              j++;
+              continue;
+            }
+            if (indentLen < listIndentLen) {
+              break;
+            }
+            j++;
+            continue;
+          }
+
+          const leadingSpaces = (line.match(/^(\s*)/)?.[1].length) ?? 0;
+          const bulletMatch = line.match(bulletItemRegex);
+          if (bulletMatch && bulletMatch[1].length === listIndentLen) {
+            break;
+          }
+          if (leadingSpaces > listIndentLen) {
+            j++;
+            continue;
+          }
+
+          break;
+        }
+
+        i = j;
+      }
+
+      return {
+        text: changed ? lines.join("\n") : markdown,
+        changed,
+        selectionStart: nextSelStart,
+        selectionEnd: nextSelEnd
+      };
+    }
+
+    function syncEditorOrderedListNumbers() {
+      const selStart = editor.selectionStart ?? 0;
+      const selEnd = editor.selectionEnd ?? selStart;
+      const result = renumberOrderedLists(editor.value, selStart, selEnd);
+      if (!result.changed) return false;
+
+      withPreservedScroll(() => {
+        editor.value = result.text;
+        editor.setSelectionRange(result.selectionStart, result.selectionEnd);
+        updateCursorPosition();
+      });
+      return true;
     }
 
     function getTaskLineIndices(markdown) {
@@ -1771,8 +1895,11 @@ Start typing your Markdown here.
       renderMarkdown({ preserveScroll: true });
     });
 
-    function renderMarkdown({ preserveScroll = false, save = true, recordHistory = true } = {}) {
+    function renderMarkdown({ preserveScroll = false, save = true, recordHistory = true, syncListNumbers = true } = {}) {
       clearTimeout(renderDebounceTimer);
+      if (syncListNumbers) {
+        syncEditorOrderedListNumbers();
+      }
       const prevScrollTop = preserveScroll ? preview.scrollTop : 0;
       const raw = editor.value;
       updateStats(raw);
@@ -1814,13 +1941,14 @@ Start typing your Markdown here.
     }
 
     function scheduleMarkdownRender(delay = 40) {
+      syncEditorOrderedListNumbers();
       updateStats(editor.value);
       updateCursorPosition();
       saveToStorage();
       pushHistorySnapshot(editor.value, editor.selectionStart, editor.selectionEnd);
       clearTimeout(renderDebounceTimer);
       renderDebounceTimer = setTimeout(() => {
-        renderMarkdown({ preserveScroll: true, recordHistory: false });
+        renderMarkdown({ preserveScroll: true, recordHistory: false, syncListNumbers: false });
       }, delay);
     }
 
