@@ -172,7 +172,6 @@
       display: none;
     }
 
-    /* Header */
     .app-header {
       position: sticky;
       top: 0;
@@ -323,7 +322,6 @@
       color: #ffffff;
     }
 
-    /* Main Container & Card Workspace */
     .container {
       flex: 1;
       width: 100%;
@@ -387,7 +385,6 @@
       height: 64px;
     }
 
-    /* Card */
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -456,7 +453,6 @@
       flex-wrap: wrap;
     }
 
-    /* Table Size Picker Popover */
     .table-picker {
       display: none;
       position: absolute;
@@ -486,7 +482,6 @@
       border-radius: 7px;
     }
 
-    /* Find & Replace Bar */
     .find-bar {
       display: none;
       padding: 9px 16px;
@@ -515,7 +510,6 @@
       background: var(--surface-3);
     }
 
-    /* Heading Outline Bar */
     .outline-bar {
       display: none;
       padding: 9px 16px;
@@ -674,7 +668,6 @@
       margin-bottom: 16px;
     }
 
-    /* Drag & Drop Overlay */
     .drop-overlay {
       position: fixed;
       inset: 0;
@@ -695,7 +688,6 @@
       display: flex;
     }
 
-    /* Modals */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -820,7 +812,6 @@
       padding-top: 4px;
     }
 
-    /* Toast Notifications */
     .toast-container {
       position: fixed;
       bottom: 18px;
@@ -856,7 +847,6 @@
       display: none !important;
     }
 
-    /* Rendered Markdown Styles */
     .markdown-body h1,
     .markdown-body h2,
     .markdown-body h3,
@@ -1226,7 +1216,6 @@
     </div>
   </main>
 
-  <!-- Data Management Modal -->
   <div id="data-modal" onclick="handleBackdropClick(event, 'data-modal')" class="modal-backdrop hidden">
     <div class="modal-dialog">
       <div class="modal-header">
@@ -1266,7 +1255,6 @@
     </div>
   </div>
 
-  <!-- Confirmation Modal -->
   <div id="confirm-modal" onclick="handleBackdropClick(event, 'confirm-modal')" class="modal-backdrop hidden">
     <div class="modal-dialog sm">
       <div class="modal-header">
@@ -1280,19 +1268,17 @@
     </div>
   </div>
 
-  <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script>
     const STORAGE_KEY = "live_md_viewer_content_v1";
     const STORAGE_FILENAME_KEY = "live_md_viewer_filename_v1";
     const STORAGE_THEME_KEY = "live_md_viewer_theme_v1";
-
     const DEFAULT_MARKDOWN = "";
+    const MAX_HISTORY = 100;
 
     const workspace = document.getElementById("workspace");
     const splitResizer = document.getElementById("splitResizer");
-    const editorWrap = document.getElementById("editorWrap");
     const editorHighlightViewport = document.getElementById("editorHighlightViewport");
     const editorMeasure = document.getElementById("editorMeasure");
     const editor = document.getElementById("editor");
@@ -1344,6 +1330,10 @@
     let historyDebounceTimer = null;
     let outlineDirty = true;
     let lastRenderedMarkdown = null;
+
+    if (typeof window.marked !== "undefined" && typeof window.marked.setOptions === "function") {
+      window.marked.setOptions({ gfm: true, breaks: false });
+    }
 
     function showToast(message, type = "info", duration = 3000) {
       if (!toastContainer) return;
@@ -1408,10 +1398,6 @@
       }
     }
 
-    if (typeof window.marked !== "undefined" && typeof window.marked.setOptions === "function") {
-      window.marked.setOptions({ gfm: true, breaks: false });
-    }
-
     let syncScrollEnabled = true;
     let scrollLockOwner = null;
     let scrollReleaseTimer = null;
@@ -1443,6 +1429,13 @@
       };
     }
 
+    function syncScrollPositions(editorTop, editorLeft, previewTop) {
+      editor.scrollTop = editorTop;
+      editor.scrollLeft = editorLeft;
+      preview.scrollTop = previewTop;
+      applyHighlightViewportScroll();
+    }
+
     function withPreservedScroll(fn, pauseMs = 80) {
       const prevEditorScrollTop = editor.scrollTop;
       const prevEditorScrollLeft = editor.scrollLeft;
@@ -1450,16 +1443,10 @@
       const resumeSync = pauseSyncScrollTemporarily(pauseMs);
 
       fn();
+      syncScrollPositions(prevEditorScrollTop, prevEditorScrollLeft, prevPreviewScrollTop);
 
-      editor.scrollTop = prevEditorScrollTop;
-      editor.scrollLeft = prevEditorScrollLeft;
-      preview.scrollTop = prevPreviewScrollTop;
-      applyHighlightViewportScroll();
       requestAnimationFrame(() => {
-        editor.scrollTop = prevEditorScrollTop;
-        editor.scrollLeft = prevEditorScrollLeft;
-        preview.scrollTop = prevPreviewScrollTop;
-        applyHighlightViewportScroll();
+        syncScrollPositions(prevEditorScrollTop, prevEditorScrollLeft, prevPreviewScrollTop);
         resumeSync();
       });
     }
@@ -1470,6 +1457,19 @@
       const lineEndIdx = text.indexOf("\n", safePos);
       const lineEnd = lineEndIdx === -1 ? text.length : lineEndIdx;
       return { lineStart, lineEnd, currentLine: text.slice(lineStart, lineEnd) };
+    }
+
+    function getLineAndCol(text, pos) {
+      const safePos = Math.max(0, Math.min(text.length, pos ?? 0));
+      let line = 1;
+      let lineStart = 0;
+      let idx = text.indexOf("\n");
+      while (idx !== -1 && idx < safePos) {
+        line++;
+        lineStart = idx + 1;
+        idx = text.indexOf("\n", lineStart);
+      }
+      return { line, col: safePos - lineStart + 1 };
     }
 
     function getProportionalScrollTop(el, index, totalItems) {
@@ -1493,6 +1493,25 @@
         editor.setSelectionRange(finalStart, finalEnd);
         renderMarkdown({ preserveScroll: true });
       });
+    }
+
+    function cancelPendingWork() {
+      clearTimeout(renderDebounceTimer);
+      clearTimeout(searchDebounceTimer);
+      clearTimeout(storageDebounceTimer);
+      clearTimeout(historyDebounceTimer);
+    }
+
+    function loadDocumentIntoEditor(content, filename, toastMessage = null, toastType = "info") {
+      cancelPendingWork();
+      editor.value = content;
+      lastRenderedMarkdown = null;
+      resetSearchState({ clearDom: true });
+      syncScrollPositions(0, 0, 0);
+      fileNameBadge.textContent = filename || "untitled.md";
+      saveToStorage();
+      renderMarkdown();
+      if (toastMessage) showToast(toastMessage, toastType);
     }
 
     // Split-Pane Resize Logic
@@ -1525,8 +1544,7 @@
       if (!isResizingSplit) return;
       const rect = workspace.getBoundingClientRect();
       if (rect.width <= 0) return;
-      const pct = ((e.clientX - rect.left) / rect.width) * 100;
-      setSplitRatio(pct);
+      setSplitRatio(((e.clientX - rect.left) / rect.width) * 100);
     });
 
     function stopResizingSplit() {
@@ -1539,7 +1557,6 @@
     splitResizer.addEventListener("pointercancel", stopResizingSplit);
     splitResizer.addEventListener("dblclick", () => setSplitRatio(50));
 
-    // Document Rename Helper
     function renameDocument(newName) {
       const cleaned = String(newName ?? "")
         .trim()
@@ -1557,7 +1574,6 @@
       if (next !== null) renameDocument(next);
     });
 
-    // Reset / New Document
     newDocBtn.addEventListener("click", async () => {
       if (editor.value.trim()) {
         const confirmed = await requestConfirmation({
@@ -1569,32 +1585,14 @@
         });
         if (!confirmed) return;
       }
-      clearTimeout(renderDebounceTimer);
-      clearTimeout(searchDebounceTimer);
-      clearTimeout(storageDebounceTimer);
-      clearTimeout(historyDebounceTimer);
-      editor.value = DEFAULT_MARKDOWN;
-      lastRenderedMarkdown = null;
-      editor.scrollTop = 0;
-      editor.scrollLeft = 0;
-      preview.scrollTop = 0;
-      applyHighlightViewportScroll();
-      fileNameBadge.textContent = "untitled.md";
-      saveToStorage();
-      renderMarkdown();
-      showToast("Started a new document", "info");
+      loadDocumentIntoEditor(DEFAULT_MARKDOWN, "untitled.md", "Started a new document", "info");
     });
 
-    // Cursor Line & Column Indicator
     let lastTrackedSelStart = -1;
     let lastTrackedSelEnd = -1;
 
     function updateCursorPosition() {
-      const pos = editor.selectionStart ?? 0;
-      const before = editor.value.slice(0, pos);
-      const lines = before.split("\n");
-      const line = lines.length;
-      const col = lines[lines.length - 1].length + 1;
+      const { line, col } = getLineAndCol(editor.value, editor.selectionStart ?? 0);
       cursorPos.textContent = `Ln ${line}, Col ${col}`;
     }
 
@@ -1617,7 +1615,6 @@
     // Undo / Redo Snapshot State
     const historyStack = [];
     let historyIndex = -1;
-    const MAX_HISTORY = 100;
 
     function updateHistoryButtons() {
       undoBtn.disabled = historyIndex <= 0;
@@ -1675,7 +1672,6 @@
     undoBtn.addEventListener("click", undoSnapshot);
     redoBtn.addEventListener("click", redoSnapshot);
 
-    // Light / Dark Mode Switch
     function setPreviewTheme(theme) {
       const mode = theme === "dark" ? "dark" : "light";
       document.documentElement.setAttribute("data-theme", mode);
@@ -1727,8 +1723,7 @@
     function updateStats(text) {
       const lines = text ? text.split("\n").length : 0;
       const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-      const chars = text.length;
-      stats.textContent = `${lines} lines · ${words} words · ${chars} chars`;
+      stats.textContent = `${lines} lines · ${words} words · ${text.length} chars`;
     }
 
     function saveToStorage() {
@@ -1774,7 +1769,6 @@
       }
     }
 
-    // Auto-renumber contiguous ordered lists outside fenced code blocks
     function renumberOrderedLists(markdown, selStart = 0, selEnd = 0) {
       const lines = markdown.split("\n");
       const lineOffsets = [];
@@ -1844,8 +1838,7 @@
               const newPrefix = `${orderedMatch[1]}${expectedNum}.`;
               if (oldPrefix !== newPrefix) {
                 const restStart = orderedMatch[1].length + orderedMatch[2].length + 1;
-                const rest = line.slice(restStart);
-                const updatedLine = `${newPrefix}${rest}`;
+                const updatedLine = `${newPrefix}${line.slice(restStart)}`;
                 const delta = updatedLine.length - line.length;
                 const lineStartPos = lineOffsets[j];
                 lines[j] = updatedLine;
@@ -1856,18 +1849,14 @@
               j++;
               continue;
             }
-            if (indentLen < listIndentLen) {
-              break;
-            }
+            if (indentLen < listIndentLen) break;
             j++;
             continue;
           }
 
           const leadingSpaces = (line.match(/^(\s*)/)?.[1].length) ?? 0;
           const bulletMatch = line.match(bulletItemRegex);
-          if (bulletMatch && bulletMatch[1].length === listIndentLen) {
-            break;
-          }
+          if (bulletMatch && bulletMatch[1].length === listIndentLen) break;
           if (leadingSpaces > listIndentLen) {
             j++;
             continue;
@@ -2036,7 +2025,7 @@
     let cachedMeasureText = null;
     let cachedMeasureWidth = -1;
     let cachedMeasureTextNode = null;
-    let cachedMatchEntries = []; // { start, end, boxes }
+    let cachedMatchEntries = [];
 
     function ensureMeasurePrepared(text, innerWidth) {
       if (cachedMeasureText !== text || cachedMeasureWidth !== innerWidth || !cachedMeasureTextNode) {
@@ -2056,19 +2045,11 @@
       range.setStart(textNode, clamped);
       range.setEnd(textNode, clamped);
       const rects = range.getClientRects();
-      if (rects.length > 0) {
-        const r = rects[0];
-        return {
-          left: r.left - measureRect.left,
-          top: r.top - measureRect.top,
-          height: r.height || fallbackLineHeight
-        };
-      }
-      const b = range.getBoundingClientRect();
+      const targetRect = rects.length > 0 ? rects[0] : range.getBoundingClientRect();
       return {
-        left: b.left - measureRect.left,
-        top: b.top - measureRect.top,
-        height: b.height || fallbackLineHeight
+        left: targetRect.left - measureRect.left,
+        top: targetRect.top - measureRect.top,
+        height: targetRect.height || fallbackLineHeight
       };
     }
 
@@ -2083,38 +2064,25 @@
       const rects = Array.from(range.getClientRects());
       const boxes = [];
 
-      if (rects.length > 0) {
-        for (let i = 0; i < rects.length; i++) {
-          const r = rects[i];
-          if (r.width <= 0.5 || r.height <= 0.5) continue;
-          boxes.push({
-            left: r.left - measureRect.left,
-            top: r.top - measureRect.top,
-            width: r.width,
-            height: r.height
-          });
-        }
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        if (r.width <= 0.5 || r.height <= 0.5) continue;
+        boxes.push({
+          left: r.left - measureRect.left,
+          top: r.top - measureRect.top,
+          width: r.width,
+          height: r.height
+        });
       }
 
       if (!boxes.length) {
         const pStart = measureCharOffset(textNode, safeStart, measureRect, fallbackLineHeight);
         const pEnd = measureCharOffset(textNode, safeEnd, measureRect, fallbackLineHeight);
         const h = pStart.height || fallbackLineHeight;
-        if (Math.abs(pEnd.top - pStart.top) < h * 0.5) {
-          boxes.push({
-            left: pStart.left,
-            top: pStart.top,
-            width: Math.max(4, pEnd.left - pStart.left),
-            height: h
-          });
-        } else {
-          boxes.push({
-            left: pStart.left,
-            top: pStart.top,
-            width: Math.max(8, measureRect.width - pStart.left - 20),
-            height: h
-          });
-        }
+        const width = Math.abs(pEnd.top - pStart.top) < h * 0.5
+          ? Math.max(4, pEnd.left - pStart.left)
+          : Math.max(8, measureRect.width - pStart.left - 20);
+        boxes.push({ left: pStart.left, top: pStart.top, width, height: h });
       }
 
       return boxes;
@@ -2130,8 +2098,7 @@
 
       const textNode = ensureMeasurePrepared(text, innerWidth);
       const measureRect = editorMeasure.getBoundingClientRect();
-      const cs = window.getComputedStyle(editorMeasure);
-      const fallbackLineHeight = parseFloat(cs.lineHeight) || 23.76;
+      const fallbackLineHeight = parseFloat(window.getComputedStyle(editorMeasure).lineHeight) || 23.76;
 
       cachedMatchEntries = matchPositions.map(([start, end]) => ({
         start,
@@ -2176,12 +2143,8 @@
       cachedMeasureWidth = -1;
       cachedMeasureTextNode = null;
       cachedMatchEntries = [];
-      if (editorHighlightViewport) {
-        editorHighlightViewport.replaceChildren();
-      }
-      if (editorMeasure) {
-        editorMeasure.replaceChildren();
-      }
+      if (editorHighlightViewport) editorHighlightViewport.replaceChildren();
+      if (editorMeasure) editorMeasure.replaceChildren();
     }
 
     function renderEditorSearchHighlights() {
@@ -2194,9 +2157,9 @@
       updateVisibleHighlightBoxes();
     }
 
-    // Preview Search Highlighting
-    function clearPreviewHighlights() {
-      const marks = Array.from(preview.querySelectorAll("mark.search-highlight"));
+    // Shared Highlight Mark Unwrapping Helper
+    function unwrapHighlightMarks(root) {
+      const marks = Array.from(root.querySelectorAll("mark.search-highlight"));
       if (!marks.length) return;
       const parents = new Set();
       marks.forEach((mark) => {
@@ -2212,7 +2175,7 @@
     }
 
     function highlightPreviewMatches(query, activeIdx = -1) {
-      clearPreviewHighlights();
+      unwrapHighlightMarks(preview);
       if (!query) return [];
 
       const needle = query.toLowerCase();
@@ -2222,8 +2185,7 @@
             return NodeFilter.FILTER_REJECT;
           }
           const el = node.parentElement;
-          if (!el) return NodeFilter.FILTER_REJECT;
-          if (el.closest("script, style, textarea, .copy-code-btn, mark.search-highlight")) {
+          if (!el || el.closest("script, style, textarea, .copy-code-btn, mark.search-highlight")) {
             return NodeFilter.FILTER_REJECT;
           }
           return NodeFilter.FILTER_ACCEPT;
@@ -2289,7 +2251,6 @@
       if (!(cb instanceof HTMLInputElement)) return;
 
       clearTimeout(renderDebounceTimer);
-
       const checkboxes = Array.from(preview.querySelectorAll('input[type="checkbox"]'));
       const taskIdx = checkboxes.indexOf(cb);
       if (taskIdx < 0) return;
@@ -2382,12 +2343,35 @@
       }, delay);
     }
 
-    // Find & Replace (with cached scan & box cache)
+    // Find & Replace
     let matchPositions = [];
     let currentMatchIdx = -1;
+    let hasJumpedToFirstMatch = false;
     let cachedSearchText = null;
     let cachedSearchQuery = null;
     let cachedSearchLower = null;
+
+    function resetSearchState({ clearDom = false } = {}) {
+      clearTimeout(searchDebounceTimer);
+      matchPositions = [];
+      currentMatchIdx = -1;
+      hasJumpedToFirstMatch = false;
+      cachedSearchQuery = null;
+      findCount.textContent = "0 matches";
+      if (clearDom) {
+        unwrapHighlightMarks(preview);
+        clearEditorHighlights();
+      }
+    }
+
+    function hasFreshSearchCache(query) {
+      return Boolean(
+        query &&
+        matchPositions.length &&
+        cachedSearchQuery === query &&
+        cachedSearchText === editor.value
+      );
+    }
 
     function computeMatchPositions(text, query) {
       const needle = query.toLowerCase();
@@ -2414,6 +2398,7 @@
         updateVisibleHighlightBoxes();
         return;
       }
+      hasJumpedToFirstMatch = true;
       const [start, end] = matchPositions[currentMatchIdx];
       const resumeSync = pauseSyncScrollTemporarily(180);
       editor.focus();
@@ -2439,20 +2424,11 @@
 
     function findInEditor(query, { keepIndex = false, selectMatch = true, forceRescan = false } = {}) {
       if (!query) {
-        matchPositions = [];
-        currentMatchIdx = -1;
-        cachedSearchQuery = null;
-        findCount.textContent = "0 matches";
-        clearPreviewHighlights();
-        clearEditorHighlights();
+        resetSearchState({ clearDom: true });
         return;
       }
 
-      const canReuse =
-        !forceRescan &&
-        cachedSearchText === editor.value &&
-        cachedSearchQuery === query;
-
+      const canReuse = !forceRescan && cachedSearchText === editor.value && cachedSearchQuery === query;
       if (!canReuse) {
         matchPositions = computeMatchPositions(editor.value, query);
         cachedSearchQuery = query;
@@ -2462,10 +2438,7 @@
       }
 
       if (!matchPositions.length) {
-        currentMatchIdx = -1;
-        findCount.textContent = "0 matches";
-        clearPreviewHighlights();
-        clearEditorHighlights();
+        resetSearchState({ clearDom: true });
         return;
       }
 
@@ -2481,6 +2454,29 @@
         updateVisibleHighlightBoxes();
         findCount.textContent = `${currentMatchIdx + 1} of ${matchPositions.length}`;
       }
+    }
+
+    function stepSearchMatch(direction) {
+      clearTimeout(searchDebounceTimer);
+      const query = findInput.value;
+      if (!query) return;
+
+      if (!hasFreshSearchCache(query)) {
+        findInEditor(query, { keepIndex: false, selectMatch: false, forceRescan: true });
+        if (!matchPositions.length) return;
+        currentMatchIdx = direction < 0 ? matchPositions.length - 1 : 0;
+        selectCurrentMatch();
+        return;
+      }
+
+      if (direction > 0 && !hasJumpedToFirstMatch) {
+        currentMatchIdx = 0;
+        selectCurrentMatch();
+        return;
+      }
+
+      currentMatchIdx = (currentMatchIdx + direction + matchPositions.length) % matchPositions.length;
+      selectCurrentMatch();
     }
 
     function replaceNext() {
@@ -2512,6 +2508,7 @@
         }
         editor.value = updated;
         currentMatchIdx = -1;
+        hasJumpedToFirstMatch = false;
         renderMarkdown({ preserveScroll: true });
         findInEditor(query, { selectMatch: false, forceRescan: true });
       });
@@ -2519,6 +2516,7 @@
 
     function openFindBar(focusInput = true) {
       findBar.classList.add("open");
+      hasJumpedToFirstMatch = false;
       if (focusInput) {
         findInput.focus();
         findInput.select();
@@ -2527,10 +2525,8 @@
     }
 
     function closeFindBar() {
-      clearTimeout(searchDebounceTimer);
       findBar.classList.remove("open");
-      clearPreviewHighlights();
-      clearEditorHighlights();
+      resetSearchState({ clearDom: true });
       editor.focus();
     }
 
@@ -2541,41 +2537,27 @@
     findCloseBtn.addEventListener("click", closeFindBar);
     findInput.addEventListener("input", () => {
       clearTimeout(searchDebounceTimer);
+      currentMatchIdx = 0;
+      hasJumpedToFirstMatch = false;
       searchDebounceTimer = setTimeout(() => {
-        findInEditor(findInput.value, { selectMatch: false, forceRescan: true });
+        findInEditor(findInput.value, { keepIndex: true, selectMatch: false, forceRescan: true });
       }, 30);
     });
     findInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        clearTimeout(searchDebounceTimer);
-        if (!matchPositions.length) {
-          findInEditor(findInput.value, { selectMatch: true, forceRescan: true });
-          return;
-        }
-        const delta = e.shiftKey ? -1 + matchPositions.length : 1;
-        currentMatchIdx = (currentMatchIdx + delta) % matchPositions.length;
-        selectCurrentMatch();
+        stepSearchMatch(e.shiftKey ? -1 : 1);
       }
     });
-    findNextBtn.addEventListener("click", () => {
-      if (!matchPositions.length) return findInEditor(findInput.value, { selectMatch: true, forceRescan: true });
-      currentMatchIdx = (currentMatchIdx + 1) % matchPositions.length;
-      selectCurrentMatch();
-    });
-    findPrevBtn.addEventListener("click", () => {
-      if (!matchPositions.length) return findInEditor(findInput.value, { selectMatch: true, forceRescan: true });
-      currentMatchIdx = (currentMatchIdx - 1 + matchPositions.length) % matchPositions.length;
-      selectCurrentMatch();
-    });
+    findNextBtn.addEventListener("click", () => stepSearchMatch(1));
+    findPrevBtn.addEventListener("click", () => stepSearchMatch(-1));
     replaceOneBtn.addEventListener("click", replaceNext);
     replaceAllBtn.addEventListener("click", replaceAll);
 
     // Formatting & Insert Helpers
     function insertHeading(hashes) {
       const { lineStart, lineEnd, currentLine } = getLineBounds(editor.value, editor.selectionStart);
-      const stripped = currentLine.replace(/^#{1,6}\s*/, "");
-      const placeholder = stripped || "Heading";
+      const placeholder = currentLine.replace(/^#{1,6}\s*/, "") || "Heading";
       const updatedLine = `${hashes} ${placeholder}`;
       const textStart = lineStart + hashes.length + 1;
       replaceEditorRange(lineStart, lineEnd, updatedLine, textStart, textStart + placeholder.length);
@@ -2589,22 +2571,21 @@
       replaceEditorRange(lineStart, lineEnd, updatedLine, textStart, textStart + content.length);
     }
 
-    function insertLink() {
+    function insertSnippetAroundSelection(before, placeholder, after, offsetFromStart) {
       const start = editor.selectionStart;
       const end = editor.selectionEnd;
-      const selected = editor.value.slice(start, end) || "link text";
-      const snippet = `[${selected}](https://example.com)`;
-      const urlStart = start + selected.length + 3;
-      replaceEditorRange(start, end, snippet, urlStart, urlStart + "https://example.com".length);
+      const selected = editor.value.slice(start, end) || placeholder;
+      const snippet = `${before}${selected}${after}`;
+      const selPos = start + offsetFromStart(selected);
+      replaceEditorRange(start, end, snippet, selPos, selPos + selected.length);
+    }
+
+    function insertLink() {
+      insertSnippetAroundSelection("[", "link text", "](https://example.com)", (sel) => sel.length + 3);
     }
 
     function insertImage() {
-      const start = editor.selectionStart;
-      const end = editor.selectionEnd;
-      const selected = editor.value.slice(start, end) || "alt text";
-      const snippet = `![${selected}](https://example.com/image.png)`;
-      const urlStart = start + selected.length + 4;
-      replaceEditorRange(start, end, snippet, urlStart, urlStart + "https://example.com/image.png".length);
+      insertSnippetAroundSelection("![", "alt text", "](https://example.com/image.png)", (sel) => sel.length + 4);
     }
 
     function insertTable(rows = 2, cols = 2) {
@@ -2645,12 +2626,7 @@
     });
 
     function insertCodeBlock() {
-      const start = editor.selectionStart;
-      const end = editor.selectionEnd;
-      const selected = editor.value.slice(start, end) || "// code here";
-      const snippet = `\`\`\`js\n${selected}\n\`\`\``;
-      const codeStart = start + 6;
-      replaceEditorRange(start, end, snippet, codeStart, codeStart + selected.length);
+      insertSnippetAroundSelection("```js\n", "// code here", "\n```", () => 6);
     }
 
     function wrapSelection(prefix, suffix = prefix) {
@@ -2659,14 +2635,7 @@
       const selected = editor.value.slice(start, end);
       const placeholder = selected || "text";
       const replacement = `${prefix}${placeholder}${suffix}`;
-
-      replaceEditorRange(
-        start,
-        end,
-        replacement,
-        start + prefix.length,
-        start + prefix.length + placeholder.length
-      );
+      replaceEditorRange(start, end, replacement, start + prefix.length, start + prefix.length + placeholder.length);
     }
 
     function handleListEnter(e) {
@@ -2690,8 +2659,7 @@
       if (taskMatch) {
         e.preventDefault();
         const nextPrefix = `\n${taskMatch[1]}${taskMatch[2]} [ ] `;
-        const pos = start + nextPrefix.length;
-        replaceEditorRange(start, end, nextPrefix, pos, pos);
+        replaceEditorRange(start, end, nextPrefix, start + nextPrefix.length, start + nextPrefix.length);
         return true;
       }
 
@@ -2708,8 +2676,7 @@
         e.preventDefault();
         const nextNum = Number(orderedMatch[2]) + 1;
         const nextPrefix = `\n${orderedMatch[1]}${nextNum}. `;
-        const pos = start + nextPrefix.length;
-        replaceEditorRange(start, end, nextPrefix, pos, pos);
+        replaceEditorRange(start, end, nextPrefix, start + nextPrefix.length, start + nextPrefix.length);
         return true;
       }
 
@@ -2725,8 +2692,7 @@
       if (bulletMatch) {
         e.preventDefault();
         const nextPrefix = `\n${bulletMatch[1]}${bulletMatch[2]} `;
-        const pos = start + nextPrefix.length;
-        replaceEditorRange(start, end, nextPrefix, pos, pos);
+        replaceEditorRange(start, end, nextPrefix, start + nextPrefix.length, start + nextPrefix.length);
         return true;
       }
 
@@ -2755,34 +2721,37 @@
     });
 
     editor.addEventListener("keydown", (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        openFindBar(true);
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
-        e.preventDefault();
-        wrapSelection("**");
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "i") {
-        e.preventDefault();
-        wrapSelection("*");
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
-        if (historyIndex > 0) {
+      if (e.metaKey || e.ctrlKey) {
+        const key = e.key.toLowerCase();
+        if (key === "f") {
           e.preventDefault();
-          undoSnapshot();
+          openFindBar(true);
+          return;
         }
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && ((e.key.toLowerCase() === "z" && e.shiftKey) || e.key.toLowerCase() === "y")) {
-        if (historyIndex < historyStack.length - 1) {
+        if (key === "b") {
           e.preventDefault();
-          redoSnapshot();
+          wrapSelection("**");
+          return;
         }
-        return;
+        if (key === "i") {
+          e.preventDefault();
+          wrapSelection("*");
+          return;
+        }
+        if (key === "z" && !e.shiftKey) {
+          if (historyIndex > 0) {
+            e.preventDefault();
+            undoSnapshot();
+          }
+          return;
+        }
+        if ((key === "z" && e.shiftKey) || key === "y") {
+          if (historyIndex < historyStack.length - 1) {
+            e.preventDefault();
+            redoSnapshot();
+          }
+          return;
+        }
       }
 
       if (handleListEnter(e)) return;
@@ -2810,7 +2779,6 @@
       }
     });
 
-    // Synchronized scrolling with jitter guard
     function applySyncScroll(source, target, ownerName, force = false) {
       if (!syncScrollEnabled) return;
       if (!force && scrollLockOwner && scrollLockOwner !== ownerName) return;
@@ -2824,9 +2792,7 @@
 
       scrollLockOwner = ownerName;
       target.scrollTop = desiredTop;
-      if (target === editor) {
-        applyHighlightViewportScroll();
-      }
+      if (target === editor) applyHighlightViewportScroll();
       clearTimeout(scrollReleaseTimer);
       scrollReleaseTimer = setTimeout(() => {
         scrollLockOwner = null;
@@ -2844,7 +2810,6 @@
       syncToggleBtn.textContent = `Sync: ${syncScrollEnabled ? "On" : "Off"}`;
     });
 
-    // View mode switcher
     function setViewMode(mode) {
       stopResizingSplit();
       workspace.classList.remove("mode-editor", "mode-preview");
@@ -2873,9 +2838,7 @@
     modePreviewBtn.addEventListener("click", () => setViewMode("preview"));
 
     function isSupportedTextFile(file) {
-      const validExt = /\.(md|markdown|txt)$/i.test(file.name);
-      const validMime = file.type.startsWith("text/") || file.type === "";
-      return validExt || validMime;
+      return /\.(md|markdown|txt)$/i.test(file.name) || file.type.startsWith("text/") || file.type === "";
     }
 
     function loadFile(file) {
@@ -2898,20 +2861,8 @@
           });
           if (!confirmed) return;
         }
-        clearTimeout(renderDebounceTimer);
-        clearTimeout(searchDebounceTimer);
-        clearTimeout(storageDebounceTimer);
-        clearTimeout(historyDebounceTimer);
-        editor.value = incoming;
-        lastRenderedMarkdown = null;
-        editor.scrollTop = 0;
-        editor.scrollLeft = 0;
-        preview.scrollTop = 0;
-        applyHighlightViewportScroll();
-        fileNameBadge.textContent = file.name;
-        renderMarkdown();
+        loadDocumentIntoEditor(incoming, file.name, `Imported "${file.name}"`, "success");
         closeDataModal();
-        showToast(`Imported "${file.name}"`, "success");
       };
       reader.readAsText(file);
     }
@@ -2924,7 +2875,6 @@
       event.target.value = "";
     }
 
-    // Modal Dropzone handlers
     function handleModalDragOver(e) {
       e.preventDefault();
       e.stopPropagation();
@@ -2945,7 +2895,6 @@
       if (file) loadFile(file);
     }
 
-    // Global Drag and drop support
     let dragCounter = 0;
 
     function isFileDrag(e) {
@@ -3015,7 +2964,6 @@
       }
     });
 
-    // Export Module
     function getExportFileName(extension) {
       const raw = (fileNameBadge.textContent || "document").trim() || "document";
       const base = raw.replace(/\.(md|markdown|txt|html)$/i, "") || "document";
@@ -3025,15 +2973,7 @@
     function getCleanPreviewHtml() {
       const clone = preview.cloneNode(true);
       clone.querySelectorAll(".copy-code-btn").forEach((btn) => btn.remove());
-      clone.querySelectorAll("mark.search-highlight").forEach((mark) => {
-        const parent = mark.parentNode;
-        if (!parent) return;
-        while (mark.firstChild) {
-          parent.insertBefore(mark.firstChild, mark);
-        }
-        mark.remove();
-      });
-      clone.normalize();
+      unwrapHighlightMarks(clone);
       return clone.innerHTML;
     }
 
@@ -3165,7 +3105,6 @@ ${bodyHtml}
       btn.addEventListener("click", () => handleExportAction(btn.getAttribute("data-export"), btn));
     });
 
-    // Initial load from localStorage or starter
     let savedContent = null;
     let savedFilename = null;
     let savedTheme = "light";
