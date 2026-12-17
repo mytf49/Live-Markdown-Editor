@@ -551,18 +551,90 @@
     .outline-chip.lvl-2 { margin-left: 8px; }
     .outline-chip.lvl-3 { margin-left: 16px; color: var(--text-muted); }
 
-    #editor {
+    .editor-wrap {
       flex: 1;
+      position: relative;
+      min-height: 0;
       width: 100%;
-      resize: none;
-      border: none;
-      outline: none;
+      background: var(--surface);
+      overflow: hidden;
+    }
+
+    .editor-highlight-layer {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .editor-highlight-viewport {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      will-change: transform;
+    }
+
+    .editor-highlight-box {
+      position: absolute;
+      background: rgba(250, 204, 21, 0.36);
+      border-radius: 2px;
+      pointer-events: none;
+    }
+
+    [data-theme="dark"] .editor-highlight-box {
+      background: rgba(250, 204, 21, 0.28);
+    }
+
+    .editor-measure {
+      position: absolute;
+      top: 0;
+      left: 0;
+      visibility: hidden;
+      pointer-events: none;
+      margin: 0;
       padding: 18px 20px;
+      border: none;
       font-family: var(--mono);
       font-size: 0.9rem;
       line-height: 1.65;
-      background: var(--surface);
+      letter-spacing: 0px;
+      word-spacing: 0px;
+      tab-size: 2;
+      -moz-tab-size: 2;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+      box-sizing: border-box;
+      z-index: -1;
+    }
+
+    #editor {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 18px 20px;
+      border: none;
+      font-family: var(--mono);
+      font-size: 0.9rem;
+      line-height: 1.65;
+      letter-spacing: 0px;
+      word-spacing: 0px;
+      tab-size: 2;
+      -moz-tab-size: 2;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+      box-sizing: border-box;
+      resize: none;
+      outline: none;
+      background: transparent;
       color: var(--text);
+      overflow: auto;
+      scrollbar-gutter: stable;
+      z-index: 2;
       -webkit-overflow-scrolling: touch;
     }
 
@@ -573,6 +645,23 @@
       background: var(--surface);
       line-height: 1.65;
       -webkit-overflow-scrolling: touch;
+    }
+
+    mark.search-highlight {
+      background: rgba(250, 204, 21, 0.36);
+      color: inherit;
+      padding: 0 2px;
+      border-radius: 3px;
+    }
+
+    [data-theme="dark"] mark.search-highlight {
+      background: rgba(250, 204, 21, 0.28);
+    }
+
+    mark.search-highlight.active {
+      background: rgba(249, 115, 22, 0.65);
+      outline: 2px solid var(--accent);
+      border-radius: 3px;
     }
 
     .fallback-banner {
@@ -1113,7 +1202,13 @@
           <button id="findCloseBtn" class="sm" type="button" title="Close">✕</button>
         </div>
 
-        <textarea id="editor" placeholder="Type or paste Markdown here, or drag and drop a .md file anywhere..."></textarea>
+        <div id="editorWrap" class="editor-wrap">
+          <div id="editorHighlightLayer" class="editor-highlight-layer" aria-hidden="true">
+            <div id="editorHighlightViewport" class="editor-highlight-viewport"></div>
+          </div>
+          <div id="editorMeasure" class="editor-measure" aria-hidden="true"></div>
+          <textarea id="editor" placeholder="Type or paste Markdown here, or drag and drop a .md file anywhere..."></textarea>
+        </div>
       </section>
 
       <div id="splitResizer" class="split-resizer" role="separator" aria-orientation="vertical" aria-label="Resize panes (double-click to reset)" title="Drag to resize panes · Double-click to reset"></div>
@@ -1197,6 +1292,9 @@
 
     const workspace = document.getElementById("workspace");
     const splitResizer = document.getElementById("splitResizer");
+    const editorWrap = document.getElementById("editorWrap");
+    const editorHighlightViewport = document.getElementById("editorHighlightViewport");
+    const editorMeasure = document.getElementById("editorMeasure");
     const editor = document.getElementById("editor");
     const preview = document.getElementById("preview");
     const fileNameBadge = document.getElementById("fileNameBadge");
@@ -1241,6 +1339,11 @@
     let pendingConfirmResolver = null;
     let lastModalTrigger = null;
     let renderDebounceTimer = null;
+    let searchDebounceTimer = null;
+    let storageDebounceTimer = null;
+    let historyDebounceTimer = null;
+    let outlineDirty = true;
+    let lastRenderedMarkdown = null;
 
     function showToast(message, type = "info", duration = 3000) {
       if (!toastContainer) return;
@@ -1313,6 +1416,18 @@
     let scrollLockOwner = null;
     let scrollReleaseTimer = null;
     let syncPauseTimer = null;
+    let highlightScrollRaf = null;
+
+    function applyHighlightViewportScroll() {
+      highlightScrollRaf = null;
+      if (!editorHighlightViewport) return;
+      editorHighlightViewport.style.transform = `translate3d(${-editor.scrollLeft}px, ${-editor.scrollTop}px, 0)`;
+    }
+
+    function scheduleHighlightViewportScroll() {
+      if (highlightScrollRaf !== null) return;
+      highlightScrollRaf = requestAnimationFrame(applyHighlightViewportScroll);
+    }
 
     function pauseSyncScrollTemporarily(ms = 450) {
       if (!syncScrollEnabled) return () => {};
@@ -1330,16 +1445,21 @@
 
     function withPreservedScroll(fn, pauseMs = 80) {
       const prevEditorScrollTop = editor.scrollTop;
+      const prevEditorScrollLeft = editor.scrollLeft;
       const prevPreviewScrollTop = preview.scrollTop;
       const resumeSync = pauseSyncScrollTemporarily(pauseMs);
 
       fn();
 
       editor.scrollTop = prevEditorScrollTop;
+      editor.scrollLeft = prevEditorScrollLeft;
       preview.scrollTop = prevPreviewScrollTop;
+      applyHighlightViewportScroll();
       requestAnimationFrame(() => {
         editor.scrollTop = prevEditorScrollTop;
+        editor.scrollLeft = prevEditorScrollLeft;
         preview.scrollTop = prevPreviewScrollTop;
+        applyHighlightViewportScroll();
         resumeSync();
       });
     }
@@ -1377,10 +1497,19 @@
 
     // Split-Pane Resize Logic
     let isResizingSplit = false;
+    let splitResizeRaf = null;
 
     function setSplitRatio(pct) {
       const clamped = Math.min(82, Math.max(18, Number(pct) || 50));
       document.documentElement.style.setProperty("--split-left", `${clamped}%`);
+      if (splitResizeRaf === null) {
+        splitResizeRaf = requestAnimationFrame(() => {
+          splitResizeRaf = null;
+          if (findBar.classList.contains("open")) {
+            renderEditorSearchHighlights();
+          }
+        });
+      }
     }
 
     splitResizer.addEventListener("pointerdown", (e) => {
@@ -1441,9 +1570,15 @@
         if (!confirmed) return;
       }
       clearTimeout(renderDebounceTimer);
+      clearTimeout(searchDebounceTimer);
+      clearTimeout(storageDebounceTimer);
+      clearTimeout(historyDebounceTimer);
       editor.value = DEFAULT_MARKDOWN;
+      lastRenderedMarkdown = null;
       editor.scrollTop = 0;
+      editor.scrollLeft = 0;
       preview.scrollTop = 0;
+      applyHighlightViewportScroll();
       fileNameBadge.textContent = "untitled.md";
       saveToStorage();
       renderMarkdown();
@@ -1451,6 +1586,9 @@
     });
 
     // Cursor Line & Column Indicator
+    let lastTrackedSelStart = -1;
+    let lastTrackedSelEnd = -1;
+
     function updateCursorPosition() {
       const pos = editor.selectionStart ?? 0;
       const before = editor.value.slice(0, pos);
@@ -1460,9 +1598,21 @@
       cursorPos.textContent = `Ln ${line}, Col ${col}`;
     }
 
-    editor.addEventListener("click", updateCursorPosition);
-    editor.addEventListener("keyup", updateCursorPosition);
-    editor.addEventListener("select", updateCursorPosition);
+    function handleEditorSelectionChange() {
+      updateCursorPosition();
+      const s = editor.selectionStart ?? 0;
+      const e = editor.selectionEnd ?? s;
+      if (s === lastTrackedSelStart && e === lastTrackedSelEnd) return;
+      lastTrackedSelStart = s;
+      lastTrackedSelEnd = e;
+      if (findBar.classList.contains("open") && matchPositions.length) {
+        updateVisibleHighlightBoxes();
+      }
+    }
+
+    editor.addEventListener("click", handleEditorSelectionChange);
+    editor.addEventListener("keyup", handleEditorSelectionChange);
+    editor.addEventListener("select", handleEditorSelectionChange);
 
     // Undo / Redo Snapshot State
     const historyStack = [];
@@ -1489,6 +1639,13 @@
         historyIndex++;
       }
       updateHistoryButtons();
+    }
+
+    function scheduleHistorySnapshot() {
+      clearTimeout(historyDebounceTimer);
+      historyDebounceTimer = setTimeout(() => {
+        pushHistorySnapshot(editor.value, editor.selectionStart, editor.selectionEnd);
+      }, 180);
     }
 
     function applySnapshot(snap) {
@@ -1581,6 +1738,11 @@
       } catch {
         // Ignore storage quota or privacy mode errors
       }
+    }
+
+    function scheduleSaveToStorage() {
+      clearTimeout(storageDebounceTimer);
+      storageDebounceTimer = setTimeout(saveToStorage, 250);
     }
 
     function scanNonFencedLines(markdown, visitor) {
@@ -1789,6 +1951,7 @@
       editor.setSelectionRange(charPos, charPos + (lines[heading.lineIndex]?.length || 0));
       updateCursorPosition();
       editor.scrollTop = getProportionalScrollTop(editor, heading.lineIndex, lines.length);
+      applyHighlightViewportScroll();
 
       const candidates = Array.from(preview.querySelectorAll(`h${heading.level}`)).filter(
         (el) => (el.textContent || "").trim() === heading.text
@@ -1801,6 +1964,7 @@
     }
 
     function renderOutline(markdown) {
+      if (!outlineDirty && outlineBar.childElementCount > 0) return;
       const headings = extractHeadings(markdown);
       outlineBar.replaceChildren();
 
@@ -1809,6 +1973,7 @@
         empty.className = "badge";
         empty.textContent = "No #–### headings found";
         outlineBar.appendChild(empty);
+        outlineDirty = false;
         return;
       }
 
@@ -1825,6 +1990,7 @@
         btn.addEventListener("click", () => jumpToHeading(h, occ));
         outlineBar.appendChild(btn);
       });
+      outlineDirty = false;
     }
 
     outlineToggleBtn.addEventListener("click", () => {
@@ -1866,6 +2032,258 @@
       });
     }
 
+    // Cached Range Coordinate Measurement for Editor Search Highlights
+    let cachedMeasureText = null;
+    let cachedMeasureWidth = -1;
+    let cachedMeasureTextNode = null;
+    let cachedMatchEntries = []; // { start, end, boxes }
+
+    function ensureMeasurePrepared(text, innerWidth) {
+      if (cachedMeasureText !== text || cachedMeasureWidth !== innerWidth || !cachedMeasureTextNode) {
+        editorMeasure.style.width = `${innerWidth}px`;
+        cachedMeasureTextNode = document.createTextNode(text);
+        editorMeasure.replaceChildren(cachedMeasureTextNode);
+        cachedMeasureText = text;
+        cachedMeasureWidth = innerWidth;
+      }
+      return cachedMeasureTextNode;
+    }
+
+    function measureCharOffset(textNode, offset, measureRect, fallbackLineHeight) {
+      const len = textNode.nodeValue ? textNode.nodeValue.length : 0;
+      const clamped = Math.max(0, Math.min(len, offset));
+      const range = document.createRange();
+      range.setStart(textNode, clamped);
+      range.setEnd(textNode, clamped);
+      const rects = range.getClientRects();
+      if (rects.length > 0) {
+        const r = rects[0];
+        return {
+          left: r.left - measureRect.left,
+          top: r.top - measureRect.top,
+          height: r.height || fallbackLineHeight
+        };
+      }
+      const b = range.getBoundingClientRect();
+      return {
+        left: b.left - measureRect.left,
+        top: b.top - measureRect.top,
+        height: b.height || fallbackLineHeight
+      };
+    }
+
+    function computeBoxesForRange(text, start, end, textNode, measureRect, fallbackLineHeight) {
+      const safeStart = Math.max(0, Math.min(text.length, start));
+      const safeEnd = Math.max(safeStart, Math.min(text.length, end));
+      if (safeEnd <= safeStart) return [];
+
+      const range = document.createRange();
+      range.setStart(textNode, safeStart);
+      range.setEnd(textNode, safeEnd);
+      const rects = Array.from(range.getClientRects());
+      const boxes = [];
+
+      if (rects.length > 0) {
+        for (let i = 0; i < rects.length; i++) {
+          const r = rects[i];
+          if (r.width <= 0.5 || r.height <= 0.5) continue;
+          boxes.push({
+            left: r.left - measureRect.left,
+            top: r.top - measureRect.top,
+            width: r.width,
+            height: r.height
+          });
+        }
+      }
+
+      if (!boxes.length) {
+        const pStart = measureCharOffset(textNode, safeStart, measureRect, fallbackLineHeight);
+        const pEnd = measureCharOffset(textNode, safeEnd, measureRect, fallbackLineHeight);
+        const h = pStart.height || fallbackLineHeight;
+        if (Math.abs(pEnd.top - pStart.top) < h * 0.5) {
+          boxes.push({
+            left: pStart.left,
+            top: pStart.top,
+            width: Math.max(4, pEnd.left - pStart.left),
+            height: h
+          });
+        } else {
+          boxes.push({
+            left: pStart.left,
+            top: pStart.top,
+            width: Math.max(8, measureRect.width - pStart.left - 20),
+            height: h
+          });
+        }
+      }
+
+      return boxes;
+    }
+
+    function rebuildMatchBoxCache() {
+      const text = editor.value;
+      const innerWidth = editor.clientWidth;
+      if (!matchPositions.length || !text || innerWidth <= 0) {
+        cachedMatchEntries = [];
+        return;
+      }
+
+      const textNode = ensureMeasurePrepared(text, innerWidth);
+      const measureRect = editorMeasure.getBoundingClientRect();
+      const cs = window.getComputedStyle(editorMeasure);
+      const fallbackLineHeight = parseFloat(cs.lineHeight) || 23.76;
+
+      cachedMatchEntries = matchPositions.map(([start, end]) => ({
+        start,
+        end,
+        boxes: computeBoxesForRange(text, start, end, textNode, measureRect, fallbackLineHeight)
+      }));
+    }
+
+    function updateVisibleHighlightBoxes() {
+      if (!editorHighlightViewport) return;
+      if (!findBar.classList.contains("open") || !findInput.value || !cachedMatchEntries.length) {
+        editorHighlightViewport.replaceChildren();
+        applyHighlightViewportScroll();
+        return;
+      }
+
+      const selStart = editor.selectionStart ?? 0;
+      const selEnd = editor.selectionEnd ?? selStart;
+      const hasSelection = selEnd > selStart;
+      const frag = document.createDocumentFragment();
+
+      for (let i = 0; i < cachedMatchEntries.length; i++) {
+        const entry = cachedMatchEntries[i];
+        if (hasSelection && entry.start < selEnd && entry.end > selStart) continue;
+        for (let j = 0; j < entry.boxes.length; j++) {
+          const b = entry.boxes[j];
+          const el = document.createElement("div");
+          el.className = "editor-highlight-box";
+          el.style.transform = `translate3d(${b.left}px, ${b.top}px, 0)`;
+          el.style.width = `${b.width}px`;
+          el.style.height = `${b.height}px`;
+          frag.appendChild(el);
+        }
+      }
+
+      editorHighlightViewport.replaceChildren(frag);
+      applyHighlightViewportScroll();
+    }
+
+    function clearEditorHighlights() {
+      cachedMeasureText = null;
+      cachedMeasureWidth = -1;
+      cachedMeasureTextNode = null;
+      cachedMatchEntries = [];
+      if (editorHighlightViewport) {
+        editorHighlightViewport.replaceChildren();
+      }
+      if (editorMeasure) {
+        editorMeasure.replaceChildren();
+      }
+    }
+
+    function renderEditorSearchHighlights() {
+      if (!findBar.classList.contains("open") || !findInput.value || !matchPositions.length) {
+        clearEditorHighlights();
+        applyHighlightViewportScroll();
+        return;
+      }
+      rebuildMatchBoxCache();
+      updateVisibleHighlightBoxes();
+    }
+
+    // Preview Search Highlighting
+    function clearPreviewHighlights() {
+      const marks = Array.from(preview.querySelectorAll("mark.search-highlight"));
+      if (!marks.length) return;
+      const parents = new Set();
+      marks.forEach((mark) => {
+        const parent = mark.parentNode;
+        if (!parent) return;
+        parents.add(parent);
+        while (mark.firstChild) {
+          parent.insertBefore(mark.firstChild, mark);
+        }
+        mark.remove();
+      });
+      parents.forEach((p) => p.normalize());
+    }
+
+    function highlightPreviewMatches(query, activeIdx = -1) {
+      clearPreviewHighlights();
+      if (!query) return [];
+
+      const needle = query.toLowerCase();
+      const walker = document.createTreeWalker(preview, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue || !node.nodeValue.toLowerCase().includes(needle)) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          const el = node.parentElement;
+          if (!el) return NodeFilter.FILTER_REJECT;
+          if (el.closest("script, style, textarea, .copy-code-btn, mark.search-highlight")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+
+      const textNodes = [];
+      let current;
+      while ((current = walker.nextNode())) {
+        textNodes.push(current);
+      }
+
+      const createdMarks = [];
+      textNodes.forEach((node) => {
+        const text = node.nodeValue || "";
+        const lower = text.toLowerCase();
+        let searchFrom = 0;
+        let matchPos = lower.indexOf(needle, searchFrom);
+        if (matchPos === -1) return;
+
+        const frag = document.createDocumentFragment();
+        while (matchPos !== -1) {
+          if (matchPos > searchFrom) {
+            frag.appendChild(document.createTextNode(text.slice(searchFrom, matchPos)));
+          }
+          const mark = document.createElement("mark");
+          mark.className = "search-highlight";
+          mark.textContent = text.slice(matchPos, matchPos + needle.length);
+          createdMarks.push(mark);
+          frag.appendChild(mark);
+
+          searchFrom = matchPos + needle.length;
+          matchPos = lower.indexOf(needle, searchFrom);
+        }
+        if (searchFrom < text.length) {
+          frag.appendChild(document.createTextNode(text.slice(searchFrom)));
+        }
+        node.parentNode?.replaceChild(frag, node);
+      });
+
+      updateActivePreviewHighlight(activeIdx, createdMarks);
+      return createdMarks;
+    }
+
+    function updateActivePreviewHighlight(activeIdx, marksList = null) {
+      const marks = marksList || Array.from(preview.querySelectorAll("mark.search-highlight"));
+      marks.forEach((m, idx) => {
+        m.classList.toggle("active", idx === activeIdx);
+      });
+      if (activeIdx >= 0 && activeIdx < marks.length) {
+        const activeMark = marks[activeIdx];
+        const previewRect = preview.getBoundingClientRect();
+        const markRect = activeMark.getBoundingClientRect();
+        const offset = markRect.top - previewRect.top + preview.scrollTop - preview.clientHeight * 0.35;
+        const resumeSync = pauseSyncScrollTemporarily(180);
+        preview.scrollTop = Math.max(0, offset);
+        requestAnimationFrame(() => resumeSync());
+      }
+    }
+
     preview.addEventListener("click", (e) => {
       const cb = e.target instanceof Element ? e.target.closest('input[type="checkbox"]') : null;
       if (!(cb instanceof HTMLInputElement)) return;
@@ -1902,12 +2320,12 @@
       }
       const prevScrollTop = preserveScroll ? preview.scrollTop : 0;
       const raw = editor.value;
+      outlineDirty = true;
       updateStats(raw);
       updateCursorPosition();
       if (save) saveToStorage();
       if (recordHistory) pushHistorySnapshot(raw, editor.selectionStart, editor.selectionEnd);
       if (outlineBar.classList.contains("open")) renderOutline(raw);
-      if (findBar.classList.contains("open")) findInEditor(findInput.value, { keepIndex: true, selectMatch: false });
 
       try {
         const hasMarked = typeof window.marked !== "undefined" && typeof window.marked.parse === "function";
@@ -1918,81 +2336,136 @@
           return;
         }
 
-        const dirtyHtml = window.marked.parse(raw);
-        preview.innerHTML = hasPurify
-          ? window.DOMPurify.sanitize(dirtyHtml, {
-              ADD_ATTR: ["checked", "disabled", "type", "class"]
-            })
-          : dirtyHtml;
+        if (raw !== lastRenderedMarkdown) {
+          const dirtyHtml = window.marked.parse(raw);
+          preview.innerHTML = hasPurify
+            ? window.DOMPurify.sanitize(dirtyHtml, {
+                ADD_TAGS: ["mark"],
+                ADD_ATTR: ["checked", "disabled", "type", "class", "data-search-match"]
+              })
+            : dirtyHtml;
+          lastRenderedMarkdown = raw;
 
-        preview.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
-          cb.disabled = false;
-        });
+          preview.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+            cb.disabled = false;
+          });
 
-        highlightCodeBlocks();
-        addCopyCodeButtons();
+          highlightCodeBlocks();
+          addCopyCodeButtons();
+        }
 
         if (preserveScroll) {
           preview.scrollTop = prevScrollTop;
+        }
+
+        if (findBar.classList.contains("open") && findInput.value) {
+          clearTimeout(searchDebounceTimer);
+          searchDebounceTimer = setTimeout(() => {
+            findInEditor(findInput.value, { keepIndex: true, selectMatch: false, forceRescan: true });
+          }, 40);
         }
       } catch (err) {
         preview.innerHTML = `<div class="fallback-banner">Preview error: ${escapeHtml(String(err?.message || err))}</div>`;
       }
     }
 
-    function scheduleMarkdownRender(delay = 40) {
+    function scheduleMarkdownRender(delay = 50) {
       syncEditorOrderedListNumbers();
+      outlineDirty = true;
       updateStats(editor.value);
       updateCursorPosition();
-      saveToStorage();
-      pushHistorySnapshot(editor.value, editor.selectionStart, editor.selectionEnd);
+      scheduleSaveToStorage();
+      scheduleHistorySnapshot();
       clearTimeout(renderDebounceTimer);
       renderDebounceTimer = setTimeout(() => {
         renderMarkdown({ preserveScroll: true, recordHistory: false, syncListNumbers: false });
       }, delay);
     }
 
-    // Find & Replace
+    // Find & Replace (with cached scan & box cache)
     let matchPositions = [];
     let currentMatchIdx = -1;
+    let cachedSearchText = null;
+    let cachedSearchQuery = null;
+    let cachedSearchLower = null;
+
+    function computeMatchPositions(text, query) {
+      const needle = query.toLowerCase();
+      if (!needle) return [];
+      if (cachedSearchText !== text) {
+        cachedSearchText = text;
+        cachedSearchLower = text.toLowerCase();
+      }
+      const hay = cachedSearchLower;
+      const positions = [];
+      const step = needle.length;
+      let pos = hay.indexOf(needle);
+      while (pos !== -1) {
+        positions.push([pos, pos + step]);
+        pos = hay.indexOf(needle, pos + step);
+      }
+      return positions;
+    }
 
     function selectCurrentMatch() {
       if (!matchPositions.length || currentMatchIdx < 0) {
         findCount.textContent = "0 matches";
+        updateActivePreviewHighlight(-1);
+        updateVisibleHighlightBoxes();
         return;
       }
       const [start, end] = matchPositions[currentMatchIdx];
-      const resumeSync = pauseSyncScrollTemporarily(150);
+      const resumeSync = pauseSyncScrollTemporarily(180);
       editor.focus();
       editor.setSelectionRange(start, end);
+      lastTrackedSelStart = start;
+      lastTrackedSelEnd = end;
       updateCursorPosition();
-      const beforeText = editor.value.slice(0, start);
-      const lineNum = beforeText.split("\n").length - 1;
-      const totalLines = editor.value.split("\n").length;
-      editor.scrollTop = getProportionalScrollTop(editor, lineNum, totalLines);
+
+      const textNode = ensureMeasurePrepared(editor.value, editor.clientWidth);
+      const measureRect = editorMeasure.getBoundingClientRect();
+      const fallbackLineHeight = parseFloat(window.getComputedStyle(editorMeasure).lineHeight) || 23.76;
+      const posInfo = measureCharOffset(textNode, start, measureRect, fallbackLineHeight);
+      const targetTop = Math.max(0, posInfo.top - editor.clientHeight * 0.35);
+      const maxEditorScroll = Math.max(0, editor.scrollHeight - editor.clientHeight);
+      editor.scrollTop = Math.min(maxEditorScroll, targetTop);
+
+      applyHighlightViewportScroll();
+      updateActivePreviewHighlight(currentMatchIdx);
+      updateVisibleHighlightBoxes();
       findCount.textContent = `${currentMatchIdx + 1} of ${matchPositions.length}`;
       requestAnimationFrame(() => resumeSync());
     }
 
-    function findInEditor(query, { keepIndex = false, selectMatch = true } = {}) {
-      matchPositions = [];
+    function findInEditor(query, { keepIndex = false, selectMatch = true, forceRescan = false } = {}) {
       if (!query) {
+        matchPositions = [];
         currentMatchIdx = -1;
+        cachedSearchQuery = null;
         findCount.textContent = "0 matches";
+        clearPreviewHighlights();
+        clearEditorHighlights();
         return;
       }
 
-      const hay = editor.value.toLowerCase();
-      const needle = query.toLowerCase();
-      let pos = hay.indexOf(needle);
-      while (pos !== -1) {
-        matchPositions.push([pos, pos + needle.length]);
-        pos = hay.indexOf(needle, pos + needle.length);
+      const canReuse =
+        !forceRescan &&
+        cachedSearchText === editor.value &&
+        cachedSearchQuery === query;
+
+      if (!canReuse) {
+        matchPositions = computeMatchPositions(editor.value, query);
+        cachedSearchQuery = query;
+        rebuildMatchBoxCache();
+      } else if (!cachedMatchEntries.length && matchPositions.length) {
+        rebuildMatchBoxCache();
       }
 
       if (!matchPositions.length) {
         currentMatchIdx = -1;
         findCount.textContent = "0 matches";
+        clearPreviewHighlights();
+        clearEditorHighlights();
         return;
       }
 
@@ -2000,9 +2473,12 @@
         currentMatchIdx = 0;
       }
 
+      highlightPreviewMatches(query, selectMatch ? currentMatchIdx : -1);
+
       if (selectMatch) {
         selectCurrentMatch();
       } else {
+        updateVisibleHighlightBoxes();
         findCount.textContent = `${currentMatchIdx + 1} of ${matchPositions.length}`;
       }
     }
@@ -2011,20 +2487,20 @@
       const query = findInput.value;
       if (!query) return;
       if (!matchPositions.length) {
-        findInEditor(query);
+        findInEditor(query, { selectMatch: false, forceRescan: true });
         if (!matchPositions.length) return;
       }
 
       const [start, end] = matchPositions[currentMatchIdx];
       const replacement = replaceInput.value;
       replaceEditorRange(start, end, replacement, start + replacement.length, start + replacement.length);
-      findInEditor(query, { keepIndex: true, selectMatch: false });
+      findInEditor(query, { keepIndex: true, selectMatch: false, forceRescan: true });
     }
 
     function replaceAll() {
       const query = findInput.value;
       if (!query) return;
-      findInEditor(query, { selectMatch: false });
+      findInEditor(query, { selectMatch: false, forceRescan: true });
       if (!matchPositions.length) return;
 
       const replacement = replaceInput.value;
@@ -2037,7 +2513,7 @@
         editor.value = updated;
         currentMatchIdx = -1;
         renderMarkdown({ preserveScroll: true });
-        findInEditor(query, { selectMatch: false });
+        findInEditor(query, { selectMatch: false, forceRescan: true });
       });
     }
 
@@ -2047,11 +2523,14 @@
         findInput.focus();
         findInput.select();
       }
-      findInEditor(findInput.value, { keepIndex: true, selectMatch: false });
+      findInEditor(findInput.value, { keepIndex: true, selectMatch: false, forceRescan: true });
     }
 
     function closeFindBar() {
+      clearTimeout(searchDebounceTimer);
       findBar.classList.remove("open");
+      clearPreviewHighlights();
+      clearEditorHighlights();
       editor.focus();
     }
 
@@ -2060,12 +2539,18 @@
       else openFindBar(true);
     });
     findCloseBtn.addEventListener("click", closeFindBar);
-    findInput.addEventListener("input", () => findInEditor(findInput.value));
+    findInput.addEventListener("input", () => {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = setTimeout(() => {
+        findInEditor(findInput.value, { selectMatch: false, forceRescan: true });
+      }, 30);
+    });
     findInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
+        clearTimeout(searchDebounceTimer);
         if (!matchPositions.length) {
-          findInEditor(findInput.value);
+          findInEditor(findInput.value, { selectMatch: true, forceRescan: true });
           return;
         }
         const delta = e.shiftKey ? -1 + matchPositions.length : 1;
@@ -2074,12 +2559,12 @@
       }
     });
     findNextBtn.addEventListener("click", () => {
-      if (!matchPositions.length) return findInEditor(findInput.value);
+      if (!matchPositions.length) return findInEditor(findInput.value, { selectMatch: true, forceRescan: true });
       currentMatchIdx = (currentMatchIdx + 1) % matchPositions.length;
       selectCurrentMatch();
     });
     findPrevBtn.addEventListener("click", () => {
-      if (!matchPositions.length) return findInEditor(findInput.value);
+      if (!matchPositions.length) return findInEditor(findInput.value, { selectMatch: true, forceRescan: true });
       currentMatchIdx = (currentMatchIdx - 1 + matchPositions.length) % matchPositions.length;
       selectCurrentMatch();
     });
@@ -2326,27 +2811,33 @@
     });
 
     // Synchronized scrolling with jitter guard
-    function applySyncScroll(source, target, ownerName) {
+    function applySyncScroll(source, target, ownerName, force = false) {
       if (!syncScrollEnabled) return;
-      if (scrollLockOwner && scrollLockOwner !== ownerName) return;
+      if (!force && scrollLockOwner && scrollLockOwner !== ownerName) return;
 
       const maxSource = source.scrollHeight - source.clientHeight;
       const maxTarget = target.scrollHeight - target.clientHeight;
       if (maxSource <= 0 || maxTarget <= 0) return;
 
       const desiredTop = (source.scrollTop / maxSource) * maxTarget;
-      if (Math.abs(target.scrollTop - desiredTop) < 1) return;
+      if (!force && Math.abs(target.scrollTop - desiredTop) < 1) return;
 
       scrollLockOwner = ownerName;
       target.scrollTop = desiredTop;
+      if (target === editor) {
+        applyHighlightViewportScroll();
+      }
       clearTimeout(scrollReleaseTimer);
       scrollReleaseTimer = setTimeout(() => {
         scrollLockOwner = null;
       }, 40);
     }
 
-    editor.addEventListener("scroll", () => applySyncScroll(editor, preview, "editor"));
-    preview.addEventListener("scroll", () => applySyncScroll(preview, editor, "preview"));
+    editor.addEventListener("scroll", () => {
+      scheduleHighlightViewportScroll();
+      applySyncScroll(editor, preview, "editor");
+    }, { passive: true });
+    preview.addEventListener("scroll", () => applySyncScroll(preview, editor, "preview"), { passive: true });
 
     syncToggleBtn.addEventListener("click", () => {
       syncScrollEnabled = !syncScrollEnabled;
@@ -2370,6 +2861,11 @@
       } else {
         modeSplitBtn.classList.add("active");
       }
+      requestAnimationFrame(() => {
+        if (findBar.classList.contains("open")) {
+          renderEditorSearchHighlights();
+        }
+      });
     }
 
     modeSplitBtn.addEventListener("click", () => setViewMode("split"));
@@ -2403,9 +2899,15 @@
           if (!confirmed) return;
         }
         clearTimeout(renderDebounceTimer);
+        clearTimeout(searchDebounceTimer);
+        clearTimeout(storageDebounceTimer);
+        clearTimeout(historyDebounceTimer);
         editor.value = incoming;
+        lastRenderedMarkdown = null;
         editor.scrollTop = 0;
+        editor.scrollLeft = 0;
         preview.scrollTop = 0;
+        applyHighlightViewportScroll();
         fileNameBadge.textContent = file.name;
         renderMarkdown();
         closeDataModal();
@@ -2414,7 +2916,7 @@
       reader.readAsText(file);
     }
 
-    editor.addEventListener("input", () => scheduleMarkdownRender(40));
+    editor.addEventListener("input", () => scheduleMarkdownRender(50));
 
     function importFileFromInput(event) {
       const file = event.target.files?.[0];
@@ -2485,7 +2987,12 @@
       loadFile(file);
     });
 
-    window.addEventListener("resize", stopResizingSplit);
+    window.addEventListener("resize", () => {
+      stopResizingSplit();
+      if (findBar.classList.contains("open")) {
+        renderEditorSearchHighlights();
+      }
+    });
 
     window.addEventListener("blur", () => {
       stopResizingSplit();
@@ -2518,6 +3025,15 @@
     function getCleanPreviewHtml() {
       const clone = preview.cloneNode(true);
       clone.querySelectorAll(".copy-code-btn").forEach((btn) => btn.remove());
+      clone.querySelectorAll("mark.search-highlight").forEach((mark) => {
+        const parent = mark.parentNode;
+        if (!parent) return;
+        while (mark.firstChild) {
+          parent.insertBefore(mark.firstChild, mark);
+        }
+        mark.remove();
+      });
+      clone.normalize();
       return clone.innerHTML;
     }
 
