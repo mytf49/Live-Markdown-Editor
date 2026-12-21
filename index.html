@@ -418,32 +418,70 @@
       margin: 0;
     }
 
+    /* Beautified Shortcut Toolbar */
     .format-mini-bar {
       display: inline-flex;
       align-items: center;
       gap: 4px;
       flex-wrap: wrap;
+      padding: 3px;
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--surface-2) 72%, var(--surface));
+      border: 1px solid var(--border);
+    }
+
+    .format-mini-bar .shortcut-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .format-mini-bar .shortcut-sep {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      margin: 0 2px;
+      flex-shrink: 0;
     }
 
     .format-mini-bar button {
-      padding: 4px 8px;
+      min-width: 28px;
+      height: 27px;
+      padding: 0 7px;
       font-size: 0.78rem;
-      border-radius: 7px;
-      background: var(--surface-2);
+      border-radius: 6px;
+      background: var(--surface);
+      border-color: color-mix(in srgb, var(--border) 80%, transparent);
+      color: var(--text);
+      box-shadow: 0 1px 1px rgba(20, 24, 36, 0.03);
     }
 
     .format-mini-bar button:hover:not(:disabled) {
       background: var(--surface-3);
       border-color: var(--text-muted);
+      color: var(--text);
     }
 
-    .fmt-h1 { font-weight: 900; font-size: 0.88rem; letter-spacing: -0.03em; }
-    .fmt-h2 { font-weight: 800; font-size: 0.8rem; letter-spacing: -0.02em; }
-    .fmt-h3 { font-weight: 700; font-size: 0.74rem; color: var(--text-muted); }
-    .fmt-bold { font-weight: 900; font-size: 0.84rem; }
-    .fmt-italic { font-style: italic; font-family: Georgia, "Times New Roman", serif; font-weight: 600; font-size: 0.86rem; }
+    .format-mini-bar button:active:not(:disabled) {
+      background: var(--surface-3);
+      border-color: var(--text-muted);
+    }
+
+    .fmt-h1 { font-weight: 900; font-size: 0.84rem; letter-spacing: -0.03em; }
+    .fmt-h2 { font-weight: 800; font-size: 0.78rem; letter-spacing: -0.02em; }
+    .fmt-h3 { font-weight: 700; font-size: 0.73rem; color: var(--text-muted); }
+    .fmt-bold { font-weight: 900; font-size: 0.85rem; }
+    .fmt-italic { font-style: italic; font-family: Georgia, "Times New Roman", serif; font-weight: 600; font-size: 0.88rem; }
     .fmt-strike { text-decoration: line-through; font-weight: 600; }
-    .fmt-code { font-family: var(--mono); font-weight: 700; font-size: 0.74rem; }
+    .fmt-code {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 0.73rem;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: var(--surface-2);
+      color: inherit;
+    }
     .fmt-quote { font-style: italic; font-family: Georgia, "Times New Roman", serif; }
 
     .editor-meta {
@@ -1146,26 +1184,53 @@
       <section class="card editor-pane">
         <div class="card-header">
           <h2 class="card-title">📝 Markdown Source</h2>
-          <div class="format-mini-bar">
-            <button type="button" id="newDocBtn" title="Reset Document">New</button>
-            <button type="button" id="undoBtn" title="Undo Snapshot (Ctrl/Cmd+Z)" disabled>Undo</button>
-            <button type="button" id="redoBtn" title="Redo Snapshot (Ctrl/Cmd+Shift+Z)" disabled>Redo</button>
-            <button type="button" data-heading="#" title="Heading 1"><span class="fmt-h1">H1</span></button>
-            <button type="button" data-heading="##" title="Heading 2 / Subheading"><span class="fmt-h2">H2</span></button>
-            <button type="button" data-heading="###" title="Heading 3 / Subheading"><span class="fmt-h3">H3</span></button>
-            <button type="button" data-wrap="**" title="Bold (Ctrl/Cmd+B)"><span class="fmt-bold">B</span></button>
-            <button type="button" data-wrap="*" title="Italic (Ctrl/Cmd+I)"><span class="fmt-italic">I</span></button>
-            <button type="button" data-wrap="~~" title="Strikethrough"><span class="fmt-strike">S</span></button>
-            <button type="button" data-wrap="`" title="Inline Code"><span class="fmt-code">&lt;/&gt;</span></button>
-            <button type="button" data-action="link" title="Insert Link">🔗 Link</button>
-            <button type="button" data-action="image" title="Insert Image">🖼️ Image</button>
-            <button type="button" id="tablePickerBtn" title="Insert Table">⊞ Table ▾</button>
-            <button type="button" data-prefix="> " title="Blockquote"><span class="fmt-quote">“Quote”</span></button>
-            <button type="button" data-prefix="- " title="Bullet List">• List</button>
-            <button type="button" data-prefix="- [ ] " title="Task Checkbox">☑ Task</button>
-            <button type="button" data-action="codeblock" title="Insert Fenced Code Block"><span class="fmt-code">{ }</span></button>
-            <button type="button" id="findToggleBtn" title="Find & Replace (Ctrl/Cmd+F)">Find</button>
-            <button type="button" id="syncToggleBtn" title="Toggle synchronized scrolling">Sync: On</button>
+          <div class="format-mini-bar" role="toolbar" aria-label="Markdown shortcuts">
+            <span class="shortcut-group">
+              <button type="button" id="newDocBtn" title="Reset Document">New</button>
+              <button type="button" id="undoBtn" title="Undo Snapshot (Ctrl/Cmd+Z)" disabled>Undo</button>
+              <button type="button" id="redoBtn" title="Redo Snapshot (Ctrl/Cmd+Shift+Z)" disabled>Redo</button>
+            </span>
+
+            <span class="shortcut-sep" aria-hidden="true"></span>
+
+            <span class="shortcut-group">
+              <button type="button" data-heading="#" title="Heading 1"><span class="fmt-h1">H1</span></button>
+              <button type="button" data-heading="##" title="Heading 2 / Subheading"><span class="fmt-h2">H2</span></button>
+              <button type="button" data-heading="###" title="Heading 3 / Subheading"><span class="fmt-h3">H3</span></button>
+            </span>
+
+            <span class="shortcut-sep" aria-hidden="true"></span>
+
+            <span class="shortcut-group">
+              <button type="button" data-wrap="**" title="Bold (Ctrl/Cmd+B)"><span class="fmt-bold">B</span></button>
+              <button type="button" data-wrap="*" title="Italic (Ctrl/Cmd+I)"><span class="fmt-italic">I</span></button>
+              <button type="button" data-wrap="~~" title="Strikethrough"><span class="fmt-strike">S</span></button>
+              <button type="button" data-wrap="`" title="Inline Code (`)"><span class="fmt-code">&lt;/&gt;</span></button>
+              <button type="button" data-action="codeblock" title="Insert Fenced Code Block"><span class="fmt-code">{ }</span></button>
+            </span>
+
+            <span class="shortcut-sep" aria-hidden="true"></span>
+
+            <span class="shortcut-group">
+              <button type="button" data-action="link" title="Insert Link">🔗 Link</button>
+              <button type="button" data-action="image" title="Insert Image">🖼️ Image</button>
+              <button type="button" id="tablePickerBtn" title="Insert Table">⊞ Table ▾</button>
+            </span>
+
+            <span class="shortcut-sep" aria-hidden="true"></span>
+
+            <span class="shortcut-group">
+              <button type="button" data-prefix="> " title="Blockquote"><span class="fmt-quote">“Quote”</span></button>
+              <button type="button" data-prefix="- " title="Bullet List">• List</button>
+              <button type="button" data-prefix="- [ ] " title="Task Checkbox">☑ Task</button>
+            </span>
+
+            <span class="shortcut-sep" aria-hidden="true"></span>
+
+            <span class="shortcut-group">
+              <button type="button" id="findToggleBtn" title="Find & Replace (Ctrl/Cmd+F)">Find</button>
+              <button type="button" id="syncToggleBtn" title="Toggle synchronized scrolling">Sync: On</button>
+            </span>
           </div>
           <div class="editor-meta">
             <span id="cursorPos" class="badge">Ln 1, Col 1</span>
@@ -1890,14 +1955,55 @@
       return true;
     }
 
-    function getTaskLineIndices(markdown) {
-      const indices = [];
+    function normalizeTaskLabel(str) {
+      return String(str || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase();
+    }
+
+    function getDirectTaskItemLabel(liEl) {
+      if (!liEl) return "";
+      const clone = liEl.cloneNode(true);
+      clone.querySelectorAll("ul, ol, blockquote").forEach((nested) => nested.remove());
+      clone.querySelectorAll('input[type="checkbox"]').forEach((box) => box.remove());
+      return normalizeTaskLabel(clone.textContent);
+    }
+
+    function findMatchingTaskLineIndex(markdown, taskIdx, domLabelText) {
+      const lines = markdown.split("\n");
+      const candidateIndices = [];
+
       scanNonFencedLines(markdown, (line, lineIndex) => {
-        if (/^\s*(?:[-*+]|\d+\.)\s+\[[ xX]\]/.test(line)) {
-          indices.push(lineIndex);
+        if (/^\s*(?:>+\s*)*(?:[-*+]|\d+\.)\s+\[[ xX]\]/.test(line)) {
+          candidateIndices.push(lineIndex);
         }
       });
-      return indices;
+
+      if (!candidateIndices.length) return -1;
+
+      const cleanDomLabel = normalizeTaskLabel(domLabelText);
+      if (cleanDomLabel) {
+        const labelMatches = candidateIndices.filter((idx) => {
+          const stripped = normalizeTaskLabel(
+            stripInlineMarkdown(
+              lines[idx].replace(/^\s*(?:>+\s*)*(?:[-*+]|\d+\.)\s+\[[ xX]\]\s*/, "")
+            )
+          );
+          return stripped === cleanDomLabel || stripped.includes(cleanDomLabel) || cleanDomLabel.includes(stripped);
+        });
+
+        if (labelMatches.length === 1) return labelMatches[0];
+        if (labelMatches.length > 1) {
+          const checkboxes = Array.from(preview.querySelectorAll('input[type="checkbox"]'));
+          const sameLabelBefore = checkboxes
+            .slice(0, taskIdx)
+            .filter((box) => getDirectTaskItemLabel(box.closest("li")) === cleanDomLabel).length;
+          return labelMatches[Math.min(sameLabelBefore, labelMatches.length - 1)];
+        }
+      }
+
+      return candidateIndices[taskIdx] ?? -1;
     }
 
     function stripInlineMarkdown(text) {
@@ -2255,17 +2361,18 @@
       const taskIdx = checkboxes.indexOf(cb);
       if (taskIdx < 0) return;
 
-      const taskLines = getTaskLineIndices(editor.value);
-      const lineIdx = taskLines[taskIdx];
-      if (lineIdx === undefined) return;
+      const liEl = cb.closest("li");
+      const labelText = liEl ? getDirectTaskItemLabel(liEl) : "";
+      const lineIdx = findMatchingTaskLineIndex(editor.value, taskIdx, labelText);
+      if (lineIdx < 0) return;
 
       const lines = editor.value.split("\n");
       const targetLine = lines[lineIdx];
       if (typeof targetLine !== "string") return;
 
       const updatedLine = targetLine.replace(
-        /(\s*(?:[-*+]|\d+\.)\s*\[)[ xX](\])/,
-        `$1${cb.checked ? "x" : " "}$2`
+        /(\[[ xX]\])/,
+        cb.checked ? "[x]" : "[ ]"
       );
       if (updatedLine === targetLine) return;
 
