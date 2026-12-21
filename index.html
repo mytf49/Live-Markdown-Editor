@@ -2,7 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Live Markdown Editor</title>
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
@@ -56,10 +56,16 @@
       box-sizing: border-box;
     }
 
-    html, body {
+    html {
+      height: 100%;
+      overscroll-behavior: none;
+    }
+
+    body {
       margin: 0;
       padding: 0;
-      height: 100vh;
+      min-height: 100%;
+      height: 100dvh;
       font-family: var(--font);
       background: var(--bg);
       color: var(--text);
@@ -68,6 +74,7 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
+      overscroll-behavior: none;
     }
 
     body.resizing-panes {
@@ -173,14 +180,14 @@
     }
 
     .app-header {
-      position: sticky;
-      top: 0;
+      position: relative;
       z-index: 30;
       width: 100%;
       max-width: 100%;
       overflow-x: clip;
       backdrop-filter: blur(12px);
-      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      -webkit-backdrop-filter: blur(12px);
+      background: color-mix(in srgb, var(--surface) 92%, transparent);
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
@@ -323,7 +330,7 @@
     }
 
     .container {
-      flex: 1;
+      flex: 1 1 auto;
       width: 100%;
       max-width: 100%;
       margin: 0;
@@ -331,15 +338,18 @@
       display: flex;
       flex-direction: column;
       min-height: 0;
+      overflow: hidden;
     }
 
     .workspace {
-      flex: 1;
+      flex: 1 1 auto;
       display: grid;
       grid-template-columns: var(--split-left) 12px 1fr;
       min-height: 0;
+      height: 100%;
       position: relative;
       max-width: 100%;
+      overflow: hidden;
     }
 
     .workspace.mode-editor {
@@ -393,6 +403,7 @@
       overflow: hidden;
       min-width: 0;
       min-height: 0;
+      height: 100%;
       display: flex;
       flex-direction: column;
       position: relative;
@@ -407,6 +418,8 @@
       gap: 10px;
       flex-wrap: wrap;
       flex-shrink: 0;
+      background: var(--surface);
+      z-index: 5;
     }
 
     .card-title {
@@ -465,24 +478,26 @@
     .format-mini-bar button:active:not(:disabled) {
       background: var(--surface-3);
       border-color: var(--text-muted);
+      color: var(--text);
     }
 
-    .fmt-h1 { font-weight: 900; font-size: 0.84rem; letter-spacing: -0.03em; }
-    .fmt-h2 { font-weight: 800; font-size: 0.78rem; letter-spacing: -0.02em; }
+    .fmt-h1 { font-weight: 900; font-size: 0.84rem; letter-spacing: -0.03em; color: var(--text); }
+    .fmt-h2 { font-weight: 800; font-size: 0.78rem; letter-spacing: -0.02em; color: var(--text); }
     .fmt-h3 { font-weight: 700; font-size: 0.73rem; color: var(--text-muted); }
-    .fmt-bold { font-weight: 900; font-size: 0.85rem; }
-    .fmt-italic { font-style: italic; font-family: Georgia, "Times New Roman", serif; font-weight: 600; font-size: 0.88rem; }
-    .fmt-strike { text-decoration: line-through; font-weight: 600; }
+    .fmt-bold { font-weight: 900; font-size: 0.85rem; color: var(--text); }
+    .fmt-italic { font-style: italic; font-family: Georgia, "Times New Roman", serif; font-weight: 600; font-size: 0.88rem; color: var(--text); }
+    .fmt-strike { text-decoration: line-through; font-weight: 600; color: var(--text); }
     .fmt-code {
       font-family: var(--mono);
       font-weight: 700;
       font-size: 0.73rem;
-      padding: 1px 4px;
+      padding: 1px 5px;
       border-radius: 4px;
       background: var(--surface-2);
-      color: inherit;
+      color: var(--text);
+      line-height: 1.2;
     }
-    .fmt-quote { font-style: italic; font-family: Georgia, "Times New Roman", serif; }
+    .fmt-quote { font-style: italic; font-family: Georgia, "Times New Roman", serif; color: var(--text); }
 
     .editor-meta {
       display: inline-flex;
@@ -584,9 +599,10 @@
     .outline-chip.lvl-3 { margin-left: 16px; color: var(--text-muted); }
 
     .editor-wrap {
-      flex: 1;
+      flex: 1 1 auto;
       position: relative;
       min-height: 0;
+      height: 100%;
       width: 100%;
       background: var(--surface);
       overflow: hidden;
@@ -647,7 +663,7 @@
       width: 100%;
       height: 100%;
       margin: 0;
-      padding: 18px 20px;
+      padding: 18px 20px 40px 20px;
       border: none;
       font-family: var(--mono);
       font-size: 0.9rem;
@@ -664,16 +680,21 @@
       outline: none;
       background: transparent;
       color: var(--text);
-      overflow: auto;
+      overflow-y: auto;
+      overflow-x: auto;
+      overscroll-behavior: contain;
       scrollbar-gutter: stable;
       z-index: 2;
       -webkit-overflow-scrolling: touch;
     }
 
     #preview {
-      flex: 1;
+      flex: 1 1 auto;
+      min-height: 0;
       overflow-y: auto;
-      padding: 22px 28px;
+      overflow-x: auto;
+      overscroll-behavior: contain;
+      padding: 22px 28px 40px 28px;
       background: var(--surface);
       line-height: 1.65;
       -webkit-overflow-scrolling: touch;
@@ -1051,11 +1072,17 @@
     @media (max-width: 820px) {
       body {
         height: auto;
-        min-height: 100vh;
+        min-height: 100dvh;
         overflow-x: clip;
         overflow-y: auto;
+        overscroll-behavior: auto;
+      }
+      .container {
+        overflow: visible;
       }
       .workspace {
+        height: auto;
+        overflow: visible;
         grid-template-columns: 1fr;
         grid-template-rows: 48vh 54vh;
         gap: 14px;
@@ -1067,8 +1094,16 @@
       .workspace.mode-preview {
         grid-template-rows: 75vh;
       }
+      .card {
+        height: auto;
+        min-height: 0;
+      }
+      #editor {
+        position: relative;
+        height: 100%;
+      }
       #preview {
-        padding: 18px 16px;
+        padding: 18px 16px 36px 16px;
       }
     }
 
@@ -1205,7 +1240,7 @@
               <button type="button" data-wrap="**" title="Bold (Ctrl/Cmd+B)"><span class="fmt-bold">B</span></button>
               <button type="button" data-wrap="*" title="Italic (Ctrl/Cmd+I)"><span class="fmt-italic">I</span></button>
               <button type="button" data-wrap="~~" title="Strikethrough"><span class="fmt-strike">S</span></button>
-              <button type="button" data-wrap="`" title="Inline Code (`)"><span class="fmt-code">&lt;/&gt;</span></button>
+              <button type="button" data-wrap="`" title="Inline Code"><span class="fmt-code">&lt;/&gt;</span></button>
               <button type="button" data-action="codeblock" title="Insert Fenced Code Block"><span class="fmt-code">{ }</span></button>
             </span>
 
