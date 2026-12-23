@@ -431,7 +431,6 @@
       margin: 0;
     }
 
-    /* Beautified Shortcut Toolbar */
     .format-mini-bar {
       display: inline-flex;
       align-items: center;
@@ -469,12 +468,7 @@
       box-shadow: 0 1px 1px rgba(20, 24, 36, 0.03);
     }
 
-    .format-mini-bar button:hover:not(:disabled) {
-      background: var(--surface-3);
-      border-color: var(--text-muted);
-      color: var(--text);
-    }
-
+    .format-mini-bar button:hover:not(:disabled),
     .format-mini-bar button:active:not(:disabled) {
       background: var(--surface-3);
       border-color: var(--text-muted);
@@ -1190,7 +1184,7 @@
       <div class="brand">
         <div class="brand-logo">✍️</div>
         <div class="brand-title">Live Markdown Editor</div>
-        <span id="fileNameBadge" class="badge file-badge" title="Click to rename document">untitled.md</span>
+        <span id="fileNameBadge" class="badge file-badge" role="button" tabindex="0" title="Click to rename document">untitled.md</span>
       </div>
 
       <div class="header-actions">
@@ -1202,7 +1196,7 @@
 
         <button id="printBtn" type="button" data-export="print" title="Print or export as PDF">🖨️ Print</button>
 
-        <button id="openDataModalBtn" class="primary" type="button" onclick="openDataModal()">
+        <button id="openDataModalBtn" class="primary" type="button">
           📂 Data Management
         </button>
 
@@ -1316,20 +1310,20 @@
     </div>
   </main>
 
-  <div id="data-modal" onclick="handleBackdropClick(event, 'data-modal')" class="modal-backdrop hidden">
+  <div id="data-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="data-modal-title">
     <div class="modal-dialog">
       <div class="modal-header">
-        <h3 class="modal-title">📂 Data Management</h3>
-        <button type="button" class="sm" onclick="closeDataModal()" aria-label="Close modal">✕</button>
+        <h3 id="data-modal-title" class="modal-title">📂 Data Management</h3>
+        <button id="closeDataModalBtn" type="button" class="sm" aria-label="Close modal">✕</button>
       </div>
 
       <div class="data-grid">
         <div class="field">
           <label>📥 Import Markdown / Text</label>
-          <label id="drop-zone" ondragover="handleModalDragOver(event)" ondragleave="handleModalDragLeave(event)" ondrop="handleModalDrop(event)" class="dropzone">
+          <label id="drop-zone" class="dropzone">
             <span style="font-size: 1.25rem;">📄</span>
             <span style="font-size: 0.78rem; font-weight: 600;">Drag .md / .txt here or click to browse</span>
-            <input type="file" id="fileInput" accept=".md,.markdown,.txt,text/markdown,text/plain" onchange="importFileFromInput(event)" class="hidden-file" />
+            <input type="file" id="fileInput" accept=".md,.markdown,.txt,text/markdown,text/plain" class="hidden-file" />
           </label>
         </div>
 
@@ -1350,20 +1344,37 @@
       </div>
 
       <div class="modal-footer">
-        <button type="button" class="sm" onclick="closeDataModal()">Close</button>
+        <button id="footerCloseDataModalBtn" type="button" class="sm">Close</button>
       </div>
     </div>
   </div>
 
-  <div id="confirm-modal" onclick="handleBackdropClick(event, 'confirm-modal')" class="modal-backdrop hidden">
+  <div id="rename-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rename-modal-title">
+    <div class="modal-dialog sm">
+      <div class="modal-header">
+        <h3 id="rename-modal-title" class="modal-title">Rename Document</h3>
+        <button id="rename-cancel-x" type="button" class="sm" aria-label="Close rename modal">✕</button>
+      </div>
+      <div class="field">
+        <label for="rename-input">File name</label>
+        <input id="rename-input" type="text" maxlength="100" placeholder="untitled.md" />
+      </div>
+      <div class="modal-footer">
+        <button id="rename-cancel-btn" type="button" class="sm">Cancel</button>
+        <button id="rename-save-btn" type="button" class="sm primary">Save Name</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <div class="modal-dialog sm">
       <div class="modal-header">
         <h3 id="confirm-title" class="modal-title">Confirm Action</h3>
       </div>
       <p id="confirm-message" class="modal-body-text"></p>
       <div class="modal-footer">
-        <button type="button" class="sm" onclick="closeConfirmModal(false)">Cancel</button>
-        <button id="confirm-ok-btn" type="button" class="sm danger" onclick="closeConfirmModal(true)">Confirm</button>
+        <button id="confirm-cancel-btn" type="button" class="sm">Cancel</button>
+        <button id="confirm-ok-btn" type="button" class="sm danger">Confirm</button>
       </div>
     </div>
   </div>
@@ -1395,7 +1406,17 @@
     const newDocBtn = document.getElementById("newDocBtn");
     const openDataModalBtn = document.getElementById("openDataModalBtn");
     const dataModal = document.getElementById("data-modal");
+    const closeDataModalBtn = document.getElementById("closeDataModalBtn");
+    const footerCloseDataModalBtn = document.getElementById("footerCloseDataModalBtn");
+    const fileInput = document.getElementById("fileInput");
+    const renameModal = document.getElementById("rename-modal");
+    const renameInput = document.getElementById("rename-input");
+    const renameSaveBtn = document.getElementById("rename-save-btn");
+    const renameCancelBtn = document.getElementById("rename-cancel-btn");
+    const renameCancelX = document.getElementById("rename-cancel-x");
     const confirmModal = document.getElementById("confirm-modal");
+    const confirmCancelBtn = document.getElementById("confirm-cancel-btn");
+    const confirmOkBtn = document.getElementById("confirm-ok-btn");
     const dropZone = document.getElementById("drop-zone");
 
     const tablePickerBtn = document.getElementById("tablePickerBtn");
@@ -1421,6 +1442,19 @@
     const outlineToggleBtn = document.getElementById("outlineToggleBtn");
     const outlineBar = document.getElementById("outlineBar");
     const toastContainer = document.getElementById("toast-container");
+
+    // Search & Highlight State (declared early so selection/resize/mode handlers can safely reference)
+    let matchPositions = [];
+    let currentMatchIdx = -1;
+    let hasJumpedToFirstMatch = false;
+    let cachedSearchText = null;
+    let cachedSearchQuery = null;
+    let cachedSearchLower = null;
+
+    let cachedMeasureText = null;
+    let cachedMeasureWidth = -1;
+    let cachedMeasureTextNode = null;
+    let cachedMatchEntries = [];
 
     let pendingConfirmResolver = null;
     let lastModalTrigger = null;
@@ -1462,11 +1496,10 @@
         pendingConfirmResolver = resolve;
         document.getElementById("confirm-title").textContent = title;
         document.getElementById("confirm-message").textContent = message;
-        const okBtn = document.getElementById("confirm-ok-btn");
-        okBtn.textContent = confirmLabel;
-        okBtn.className = danger ? "sm danger" : "sm primary";
+        confirmOkBtn.textContent = confirmLabel;
+        confirmOkBtn.className = danger ? "sm danger" : "sm primary";
         confirmModal.classList.remove("hidden");
-        okBtn.focus();
+        confirmOkBtn.focus();
       });
     }
 
@@ -1480,9 +1513,13 @@
       }
     }
 
+    confirmCancelBtn.addEventListener("click", () => closeConfirmModal(false));
+    confirmOkBtn.addEventListener("click", () => closeConfirmModal(true));
+
     function openDataModal() {
       lastModalTrigger = openDataModalBtn || document.activeElement;
       dataModal.classList.remove("hidden");
+      closeDataModalBtn.focus();
     }
 
     function closeDataModal() {
@@ -1491,12 +1528,49 @@
       restoreModalFocus();
     }
 
+    openDataModalBtn.addEventListener("click", openDataModal);
+    closeDataModalBtn.addEventListener("click", closeDataModal);
+    footerCloseDataModalBtn.addEventListener("click", closeDataModal);
+
+    function openRenameModal() {
+      lastModalTrigger = fileNameBadge || document.activeElement;
+      renameInput.value = fileNameBadge.textContent || "untitled.md";
+      renameModal.classList.remove("hidden");
+      renameInput.focus();
+      renameInput.select();
+    }
+
+    function closeRenameModal() {
+      renameModal.classList.add("hidden");
+      restoreModalFocus();
+    }
+
+    function submitRenameModal() {
+      renameDocument(renameInput.value);
+      closeRenameModal();
+    }
+
+    renameSaveBtn.addEventListener("click", submitRenameModal);
+    renameCancelBtn.addEventListener("click", closeRenameModal);
+    renameCancelX.addEventListener("click", closeRenameModal);
+    renameInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitRenameModal();
+      }
+    });
+
     function handleBackdropClick(event, modalId) {
       if (event.target.id === modalId) {
         if (modalId === "confirm-modal") closeConfirmModal(false);
         else if (modalId === "data-modal") closeDataModal();
+        else if (modalId === "rename-modal") closeRenameModal();
       }
     }
+
+    dataModal.addEventListener("click", (e) => handleBackdropClick(e, "data-modal"));
+    renameModal.addEventListener("click", (e) => handleBackdropClick(e, "rename-modal"));
+    confirmModal.addEventListener("click", (e) => handleBackdropClick(e, "confirm-modal"));
 
     let syncScrollEnabled = true;
     let scrollLockOwner = null;
@@ -1625,6 +1699,7 @@
         splitResizeRaf = requestAnimationFrame(() => {
           splitResizeRaf = null;
           if (findBar.classList.contains("open")) {
+            cachedMeasureWidth = -1;
             renderEditorSearchHighlights();
           }
         });
@@ -1668,10 +1743,12 @@
       showToast(`Renamed to ${finalName}`, "info");
     }
 
-    fileNameBadge.addEventListener("click", () => {
-      const current = fileNameBadge.textContent || "untitled.md";
-      const next = window.prompt("Rename document:", current);
-      if (next !== null) renameDocument(next);
+    fileNameBadge.addEventListener("click", openRenameModal);
+    fileNameBadge.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openRenameModal();
+      }
     });
 
     newDocBtn.addEventListener("click", async () => {
@@ -1840,8 +1917,10 @@
       storageDebounceTimer = setTimeout(saveToStorage, 250);
     }
 
-    function scanNonFencedLines(markdown, visitor) {
+    // Returns a Set of 0-based line indices that are OUTSIDE fenced code blocks
+    function getNonFencedLineIndices(markdown) {
       const lines = markdown.split("\n");
+      const nonFenced = new Set();
       let activeFence = null;
       let activeFenceLen = 0;
 
@@ -1865,8 +1944,28 @@
           }
         }
 
-        if (!activeFence) visitor(line, i);
+        if (!activeFence) {
+          nonFenced.add(i);
+        }
       }
+
+      return nonFenced;
+    }
+
+    function scanNonFencedLines(markdown, visitor) {
+      const lines = markdown.split("\n");
+      const nonFenced = getNonFencedLineIndices(markdown);
+      for (let i = 0; i < lines.length; i++) {
+        if (nonFenced.has(i)) visitor(line = lines[i], i);
+      }
+    }
+
+    function isCaretAdjacentToListMarker(text, lineStart, selStart, selEnd) {
+      if (selStart !== selEnd) return false;
+      const prefixMatch = text.slice(lineStart).match(/^(\s*\d+\.\s*(?:\[[ xX]\]\s*)?)/);
+      if (!prefixMatch) return false;
+      const markerEnd = lineStart + prefixMatch[1].length;
+      return selStart >= lineStart && selStart <= markerEnd;
     }
 
     function renumberOrderedLists(markdown, selStart = 0, selEnd = 0) {
@@ -1878,9 +1977,8 @@
         offset += lines[i].length + 1;
       }
 
-      const fencedLines = new Set();
-      scanNonFencedLines(markdown, (_, idx) => fencedLines.add(idx));
-      const isFenced = (idx) => !fencedLines.has(idx);
+      const nonFenced = getNonFencedLineIndices(markdown);
+      const isFenced = (idx) => !nonFenced.has(idx);
 
       const orderedItemRegex = /^(\s*)(\d+)(\.\s+(?:\[[ xX]\]\s+)?.*)$/;
       const bulletItemRegex = /^(\s*)([-*+])\s+/;
@@ -1934,16 +2032,18 @@
           if (orderedMatch) {
             const indentLen = orderedMatch[1].length;
             if (indentLen === listIndentLen) {
-              const oldPrefix = `${orderedMatch[1]}${orderedMatch[2]}.`;
-              const newPrefix = `${orderedMatch[1]}${expectedNum}.`;
-              if (oldPrefix !== newPrefix) {
-                const restStart = orderedMatch[1].length + orderedMatch[2].length + 1;
-                const updatedLine = `${newPrefix}${line.slice(restStart)}`;
-                const delta = updatedLine.length - line.length;
-                const lineStartPos = lineOffsets[j];
-                lines[j] = updatedLine;
-                changed = true;
-                adjustCaret(lineStartPos + oldPrefix.length, delta);
+              const lineStartPos = lineOffsets[j];
+              if (!isCaretAdjacentToListMarker(markdown, lineStartPos, selStart, selEnd)) {
+                const oldPrefix = `${orderedMatch[1]}${orderedMatch[2]}.`;
+                const newPrefix = `${orderedMatch[1]}${expectedNum}.`;
+                if (oldPrefix !== newPrefix) {
+                  const restStart = orderedMatch[1].length + orderedMatch[2].length + 1;
+                  const updatedLine = `${newPrefix}${line.slice(restStart)}`;
+                  const delta = updatedLine.length - line.length;
+                  lines[j] = updatedLine;
+                  changed = true;
+                  adjustCaret(lineStartPos + oldPrefix.length, delta);
+                }
               }
               expectedNum++;
               j++;
@@ -1971,8 +2071,8 @@
       return {
         text: changed ? lines.join("\n") : markdown,
         changed,
-        selectionStart: nextSelStart,
-        selectionEnd: nextSelEnd
+        selectionStart: Math.min(nextSelStart, nextSelEnd),
+        selectionEnd: Math.max(nextSelStart, nextSelEnd)
       };
     }
 
@@ -2005,42 +2105,6 @@
       return normalizeTaskLabel(clone.textContent);
     }
 
-    function findMatchingTaskLineIndex(markdown, taskIdx, domLabelText) {
-      const lines = markdown.split("\n");
-      const candidateIndices = [];
-
-      scanNonFencedLines(markdown, (line, lineIndex) => {
-        if (/^\s*(?:>+\s*)*(?:[-*+]|\d+\.)\s+\[[ xX]\]/.test(line)) {
-          candidateIndices.push(lineIndex);
-        }
-      });
-
-      if (!candidateIndices.length) return -1;
-
-      const cleanDomLabel = normalizeTaskLabel(domLabelText);
-      if (cleanDomLabel) {
-        const labelMatches = candidateIndices.filter((idx) => {
-          const stripped = normalizeTaskLabel(
-            stripInlineMarkdown(
-              lines[idx].replace(/^\s*(?:>+\s*)*(?:[-*+]|\d+\.)\s+\[[ xX]\]\s*/, "")
-            )
-          );
-          return stripped === cleanDomLabel || stripped.includes(cleanDomLabel) || cleanDomLabel.includes(stripped);
-        });
-
-        if (labelMatches.length === 1) return labelMatches[0];
-        if (labelMatches.length > 1) {
-          const checkboxes = Array.from(preview.querySelectorAll('input[type="checkbox"]'));
-          const sameLabelBefore = checkboxes
-            .slice(0, taskIdx)
-            .filter((box) => getDirectTaskItemLabel(box.closest("li")) === cleanDomLabel).length;
-          return labelMatches[Math.min(sameLabelBefore, labelMatches.length - 1)];
-        }
-      }
-
-      return candidateIndices[taskIdx] ?? -1;
-    }
-
     function stripInlineMarkdown(text) {
       return text
         .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
@@ -2051,6 +2115,54 @@
         .replace(/\*([^*\n]+)\*/g, "$1")
         .replace(/~~([^~\n]+)~~/g, "$1")
         .trim();
+    }
+
+    // Exact-first task line resolution so substring labels never steal each other's checkboxes
+    function findMatchingTaskLineIndex(markdown, taskIdx, domLabelText) {
+      const lines = markdown.split("\n");
+      const candidateIndices = [];
+      const candidateLabels = [];
+
+      scanNonFencedLines(markdown, (line, lineIndex) => {
+        if (/^\s*(?:>+\s*)*(?:[-*+]|\d+\.)\s+\[[ xX]\]/.test(line)) {
+          candidateIndices.push(lineIndex);
+          const rawBody = line.replace(/^\s*(?:>+\s*)*(?:[-*+]|\d+\.)\s+\[[ xX]\]\s*/, "");
+          candidateLabels.push(normalizeTaskLabel(stripInlineMarkdown(rawBody)));
+        }
+      });
+
+      if (!candidateIndices.length) return -1;
+
+      const cleanDomLabel = normalizeTaskLabel(domLabelText);
+      const checkboxes = Array.from(preview.querySelectorAll('input[type="checkbox"]'));
+
+      if (cleanDomLabel) {
+        // 1. Prefer exact label matches first
+        const exactMatches = candidateIndices.filter((_, i) => candidateLabels[i] === cleanDomLabel);
+        if (exactMatches.length === 1) return exactMatches[0];
+        if (exactMatches.length > 1) {
+          const sameLabelBefore = checkboxes
+            .slice(0, taskIdx)
+            .filter((box) => getDirectTaskItemLabel(box.closest("li")) === cleanDomLabel).length;
+          return exactMatches[Math.min(sameLabelBefore, exactMatches.length - 1)];
+        }
+      }
+
+      // 2. Fallback to positional task index among non-fenced task lines
+      if (taskIdx >= 0 && taskIdx < candidateIndices.length) {
+        return candidateIndices[taskIdx];
+      }
+
+      // 3. Last-resort partial match only when positional index is out of range
+      if (cleanDomLabel) {
+        const partialMatch = candidateIndices.find((_, i) => {
+          const s = candidateLabels[i];
+          return s && (s.includes(cleanDomLabel) || cleanDomLabel.includes(s));
+        });
+        if (typeof partialMatch === "number") return partialMatch;
+      }
+
+      return -1;
     }
 
     function extractHeadings(markdown) {
@@ -2076,7 +2188,7 @@
         charPos += lines[i].length + 1;
       }
 
-      const resumeSync = pauseSyncScrollTemporarily(600);
+      const resumeSync = pauseSyncScrollTemporarily(500);
       editor.focus();
       editor.setSelectionRange(charPos, charPos + (lines[heading.lineIndex]?.length || 0));
       updateCursorPosition();
@@ -2088,7 +2200,7 @@
       );
       const targetEl = candidates[occurrenceIndex] || candidates[0];
       if (targetEl) {
-        targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        targetEl.scrollIntoView({ behavior: "auto", block: "start" });
       }
       requestAnimationFrame(() => resumeSync());
     }
@@ -2161,12 +2273,6 @@
         block.dataset.sourceHash = rawCode;
       });
     }
-
-    // Cached Range Coordinate Measurement for Editor Search Highlights
-    let cachedMeasureText = null;
-    let cachedMeasureWidth = -1;
-    let cachedMeasureTextNode = null;
-    let cachedMatchEntries = [];
 
     function ensureMeasurePrepared(text, innerWidth) {
       if (cachedMeasureText !== text || cachedMeasureWidth !== innerWidth || !cachedMeasureTextNode) {
@@ -2298,7 +2404,6 @@
       updateVisibleHighlightBoxes();
     }
 
-    // Shared Highlight Mark Unwrapping Helper
     function unwrapHighlightMarks(root) {
       const marks = Array.from(root.querySelectorAll("mark.search-highlight"));
       if (!marks.length) return;
@@ -2406,8 +2511,8 @@
       if (typeof targetLine !== "string") return;
 
       const updatedLine = targetLine.replace(
-        /(\[[ xX]\])/,
-        cb.checked ? "[x]" : "[ ]"
+        /^(\s*(?:>+\s*)*(?:[-*+]|\d+\.)\s+)\[[ xX]\]/,
+        `$1${cb.checked ? "[x]" : "[ ]"}`
       );
       if (updatedLine === targetLine) return;
 
@@ -2486,13 +2591,6 @@
     }
 
     // Find & Replace
-    let matchPositions = [];
-    let currentMatchIdx = -1;
-    let hasJumpedToFirstMatch = false;
-    let cachedSearchText = null;
-    let cachedSearchQuery = null;
-    let cachedSearchLower = null;
-
     function resetSearchState({ clearDom = false } = {}) {
       clearTimeout(searchDebounceTimer);
       matchPositions = [];
@@ -2631,6 +2729,7 @@
 
       const [start, end] = matchPositions[currentMatchIdx];
       const replacement = replaceInput.value;
+      clearEditorHighlights();
       replaceEditorRange(start, end, replacement, start + replacement.length, start + replacement.length);
       findInEditor(query, { keepIndex: true, selectMatch: false, forceRescan: true });
     }
@@ -2642,6 +2741,7 @@
       if (!matchPositions.length) return;
 
       const replacement = replaceInput.value;
+      clearEditorHighlights();
       withPreservedScroll(() => {
         let updated = editor.value;
         for (let i = matchPositions.length - 1; i >= 0; i--) {
@@ -2935,6 +3035,7 @@
       scrollLockOwner = ownerName;
       target.scrollTop = desiredTop;
       if (target === editor) applyHighlightViewportScroll();
+
       clearTimeout(scrollReleaseTimer);
       scrollReleaseTimer = setTimeout(() => {
         scrollLockOwner = null;
@@ -2970,6 +3071,7 @@
       }
       requestAnimationFrame(() => {
         if (findBar.classList.contains("open")) {
+          cachedMeasureWidth = -1;
           renderEditorSearchHighlights();
         }
       });
@@ -3017,6 +3119,8 @@
       event.target.value = "";
     }
 
+    fileInput.addEventListener("change", importFileFromInput);
+
     function handleModalDragOver(e) {
       e.preventDefault();
       e.stopPropagation();
@@ -3036,6 +3140,10 @@
       const file = e.dataTransfer?.files?.[0];
       if (file) loadFile(file);
     }
+
+    dropZone.addEventListener("dragover", handleModalDragOver);
+    dropZone.addEventListener("dragleave", handleModalDragLeave);
+    dropZone.addEventListener("drop", handleModalDrop);
 
     let dragCounter = 0;
 
@@ -3081,6 +3189,7 @@
     window.addEventListener("resize", () => {
       stopResizingSplit();
       if (findBar.classList.contains("open")) {
+        cachedMeasureWidth = -1;
         renderEditorSearchHighlights();
       }
     });
@@ -3098,6 +3207,8 @@
         setTablePickerOpen(false);
         if (!confirmModal.classList.contains("hidden")) {
           closeConfirmModal(false);
+        } else if (!renameModal.classList.contains("hidden")) {
+          closeRenameModal();
         } else if (!dataModal.classList.contains("hidden")) {
           closeDataModal();
         } else if (findBar.classList.contains("open")) {
